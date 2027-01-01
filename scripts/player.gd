@@ -34,6 +34,8 @@ var yaw: float = 0.0
 var pitch: float = -0.04
 var _target_yaw: float = 0.0
 var _target_pitch: float = -0.04
+var _character_yaw: float = 0.0
+var _fire_facing_timer: float = 0.0
 var _recoil_pitch_offset: float = 0.0
 var _shake_amount: float = 0.0
 
@@ -46,8 +48,8 @@ var _fire_just_pressed: bool = false
 var current_weapon_id: int = WeaponData.WeaponId.ASSAULT_RIFLE
 var _pending_weapon_id: int = -1
 var _switch_timer: float = 0.0
-var _switch_duration: float = 0.34
-var _switch_swapped: bool = false
+var _switch_duration: float = 0.26
+var _switch_swapped: bool = true
 var _mag_ammo: Dictionary = {}
 var _reserve_ammo: Dictionary = {}
 var is_reloading: bool = false
@@ -62,6 +64,12 @@ var grenade_counts: Dictionary = {
 }
 var _grenade_aiming: bool = false
 var _grenade_charge: float = 0.0
+var _grenade_throwing: bool = false
+var _grenade_throw_elapsed: float = 0.0
+var _grenade_throw_duration: float = 1.78
+var _grenade_release_time: float = 0.96
+var _grenade_pending_spawn: bool = false
+var _grenade_pending_type: int = WeaponData.GrenadeType.FRAG
 var _grenade_throw_anim: float = 0.0
 var _arc_dots: Array[MeshInstance3D] = []
 
@@ -92,6 +100,10 @@ var _fx_parent: Node3D
 func _ready() -> void:
 	yaw = rotation.y
 	_target_yaw = yaw
+	_character_yaw = rotation.y
+	rotation.y = 0.0
+	soldier.rotation.y = _character_yaw
+	camera_pivot.rotation_order = EULER_ORDER_YXZ
 	pitch = -0.04
 	_target_pitch = pitch
 	add_to_group("player")
@@ -121,13 +133,21 @@ func _reset_inventory() -> void:
 	grenade_counts[WeaponData.GrenadeType.SMOKE] = 3
 	is_reloading = false
 	_reload_timer = 0.0
+	_fire_cooldown = 0.0
+	_fire_facing_timer = 0.0
 	if soldier != null:
 		soldier.cancel_reload_anim()
 		soldier.cancel_grenade_anim()
+		soldier.reset_weapon_action_fx()
 	_switch_timer = 0.0
+	_switch_swapped = true
 	_pending_weapon_id = -1
 	_grenade_aiming = false
 	_grenade_charge = 0.0
+	_grenade_throwing = false
+	_grenade_throw_elapsed = 0.0
+	_grenade_pending_spawn = false
+	_grenade_throw_anim = 0.0
 	_is_running = false
 	_set_arc_visible(false)
 	reload_progress_changed.emit(0.0)
@@ -267,7 +287,7 @@ func trigger_reload() -> void:
 	var max_mag: int = int(wd["mag_size"])
 	var cur_mag: int = int(_mag_ammo.get(current_weapon_id, 0))
 	var res: int = int(_reserve_ammo.get(current_weapon_id, 0))
-	if is_reloading or _switch_timer > 0.0 or cur_mag >= max_mag:
+	if is_reloading or _switch_timer > 0.0 or _grenade_throwing or _grenade_aiming or cur_mag >= max_mag:
 		return
 	if res <= 0:
 		# Allow infinite range refill if player empties reserve far from table
@@ -286,21 +306,42 @@ func equip_weapon(weapon_id: int) -> void:
 		return
 	if weapon_id == current_weapon_id and _switch_timer <= 0.0:
 		return
+
+	# Cleanly cancel reload, grenade, and prior weapon cooldown/recoil state
 	is_reloading = false
 	_reload_timer = 0.0
-	if soldier != null:
-		soldier.cancel_reload_anim()
-		soldier.cancel_grenade_anim()
+	_fire_cooldown = 0.0
+	_fire_just_pressed = false
+	_recoil_kick = 0.0
+	_recoil_pitch_offset = 0.0
 	reload_progress_changed.emit(0.0)
 	_grenade_aiming = false
 	_grenade_charge = 0.0
+	_grenade_throwing = false
+	_grenade_throw_elapsed = 0.0
+	_grenade_pending_spawn = false
+	_grenade_throw_anim = 0.0
 	_set_arc_visible(false)
 
-	_pending_weapon_id = weapon_id
+	# Commit new weapon immediately so rapid SWP taps, model swap, and HUD stay in sync
+	current_weapon_id = weapon_id
+	_pending_weapon_id = -1
+	_switch_swapped = true
 	var wd: Dictionary = WeaponData.get_weapon(weapon_id)
-	_switch_duration = float(wd["switch_time"])
+	_switch_duration = clampf(float(wd["switch_time"]) * 0.72, 0.16, 0.32)
 	_switch_timer = _switch_duration
-	_switch_swapped = false
+
+	var target_spread: float = float(wd["spread_ads"]) if is_aiming else (float(wd["spread_crouch"]) if is_crouching else float(wd["spread_hip"]))
+	_spread = lerpf(_spread, target_spread, 0.65)
+
+	if soldier != null:
+		soldier.cancel_reload_anim()
+		soldier.cancel_grenade_anim()
+		soldier.reset_weapon_action_fx()
+		soldier.set_equipped_weapon(current_weapon_id)
+
+	_emit_weapon_and_ammo()
+	ads_changed.emit(is_aiming, bool(wd["has_scope"]))
 	SoundFX.play_weapon_switch()
 
 
@@ -319,13 +360,20 @@ func toggle_grenade_type() -> void:
 
 
 func begin_grenade_aim() -> void:
-	if _grenade_throw_anim > 0.0:
+	if _grenade_throwing or _grenade_throw_anim > 0.0:
 		return
 	var count: int = int(grenade_counts.get(active_grenade_type, 0))
 	if count <= 0:
 		SoundFX.play_empty()
 		GameManager.notify("Out of grenades! Restock at Armory Table", Color(1.0, 0.45, 0.32))
 		return
+	if is_reloading:
+		is_reloading = false
+		_reload_timer = 0.0
+		if soldier != null:
+			soldier.cancel_reload_anim()
+		reload_progress_changed.emit(0.0)
+		_emit_weapon_and_ammo()
 	_grenade_aiming = true
 	_grenade_charge = 0.0
 	set_firing(false)
@@ -334,7 +382,7 @@ func begin_grenade_aim() -> void:
 
 
 func release_grenade() -> void:
-	if not _grenade_aiming:
+	if not _grenade_aiming or _grenade_throwing:
 		return
 	_grenade_aiming = false
 	_set_arc_visible(false)
@@ -342,19 +390,49 @@ func release_grenade() -> void:
 	if count <= 0:
 		_grenade_charge = 0.0
 		return
-	grenade_counts[active_grenade_type] = count - 1
-	grenade_changed.emit(active_grenade_type, int(grenade_counts[WeaponData.GrenadeType.FRAG]), int(grenade_counts[WeaponData.GrenadeType.SMOKE]))
+
+	_grenade_throwing = true
+	_grenade_throw_elapsed = 0.0
+	_grenade_pending_spawn = true
+	_grenade_pending_type = active_grenade_type
 	_grenade_throw_anim = 0.01
 	_grenade_charge = 0.0
-	SoundFX.play_grenade_throw()
 	if soldier != null:
+		_grenade_throw_duration = soldier.get_grenade_anim_duration()
+		_grenade_release_time = soldier.get_grenade_release_time()
 		soldier.trigger_grenade_anim()
+	else:
+		_grenade_throw_duration = 1.78
+		_grenade_release_time = 0.96
+
+
+func _spawn_pending_grenade() -> void:
+	if not _grenade_pending_spawn:
+		return
+	_grenade_pending_spawn = false
+	if soldier != null:
+		soldier.set_grenade_released(true)
+	var count: int = int(grenade_counts.get(_grenade_pending_type, 0))
+	if count <= 0:
+		return
+	grenade_counts[_grenade_pending_type] = count - 1
+	grenade_changed.emit(active_grenade_type, int(grenade_counts[WeaponData.GrenadeType.FRAG]), int(grenade_counts[WeaponData.GrenadeType.SMOKE]))
+	SoundFX.play_grenade_throw()
 
 	var parent_node: Node = _fx_parent if _fx_parent != null else get_tree().current_scene
 	if parent_node != null:
 		var proj: GrenadeProjectile = GrenadeProjectile.new()
 		parent_node.add_child(proj)
-		proj.launch(_get_grenade_spawn_pos(), _get_grenade_launch_velocity(), active_grenade_type)
+		var fallback_pos: Vector3 = _get_grenade_spawn_pos()
+		var spawn_pos: Vector3 = fallback_pos
+		if soldier != null:
+			var hand_pos: Vector3 = soldier.get_right_hand_world_position()
+			if hand_pos.distance_to(camera_pivot.global_position) < 2.2:
+				spawn_pos = hand_pos + (-camera.global_transform.basis.z * 0.16)
+		var gdata: Dictionary = WeaponData.get_grenade(_grenade_pending_type)
+		var spd: float = float(gdata["throw_speed"])
+		var dir: Vector3 = (-camera.global_transform.basis.z + Vector3(0.0, 0.28, 0.0)).normalized()
+		proj.launch(spawn_pos, dir * spd + velocity * 0.25, _grenade_pending_type)
 
 
 func cancel_grenade_aim() -> void:
@@ -483,7 +561,8 @@ func _physics_process(delta: float) -> void:
 	if not is_on_floor():
 		velocity.y -= GRAVITY * delta
 
-	rotation.y = yaw
+	# Keep CharacterBody3D root unrotated so camera orbits freely around the player
+	rotation.y = 0.0
 
 	var basis_yaw: Basis = Basis(Vector3.UP, yaw)
 	var move_dir: Vector3 = basis_yaw * Vector3(input_vec.x, 0.0, input_vec.y)
@@ -519,6 +598,17 @@ func _physics_process(delta: float) -> void:
 	global_position.x = clampf(global_position.x, -move_bounds.x, move_bounds.x)
 	global_position.z = clampf(global_position.z, -12.0, move_bounds.y)
 
+	# Smoothly rotate character independently of the free-orbit camera
+	if _fire_facing_timer > 0.0:
+		_fire_facing_timer = maxf(_fire_facing_timer - delta, 0.0)
+	var lock_to_aim: bool = is_aiming or is_firing_input or _fire_facing_timer > 0.0 or _grenade_aiming or _grenade_throwing
+	if lock_to_aim:
+		_character_yaw = lerp_angle(_character_yaw, yaw, minf(delta * 16.0, 1.0))
+	elif move_dir.length_squared() > 0.001:
+		var move_yaw: float = atan2(-move_dir.x, -move_dir.z)
+		_character_yaw = lerp_angle(_character_yaw, move_yaw, minf(delta * 11.0, 1.0))
+	soldier.rotation.y = _character_yaw
+
 	# Smooth collision height for crouch
 	var cap: CapsuleShape3D = collision_shape.shape as CapsuleShape3D
 	if cap != null:
@@ -526,14 +616,14 @@ func _physics_process(delta: float) -> void:
 		cap.height = lerpf(cap.height, target_h, minf(delta * 12.0, 1.0))
 		collision_shape.position.y = cap.height * 0.5
 
-	# Third-person shoulder camera with recoil climb + subtle shake
+	# Third-person free-orbit shoulder camera with recoil climb + subtle shake
 	var eff_pitch: float = clampf(pitch + _recoil_pitch_offset, PITCH_MIN, PITCH_MAX)
 	var shake_x: float = randf_range(-_shake_amount, _shake_amount)
 	var shake_y: float = randf_range(-_shake_amount, _shake_amount)
 	var target_pivot_y: float = 1.12 if is_crouching else 1.54
 	camera_pivot.position.y = lerpf(camera_pivot.position.y, target_pivot_y, minf(delta * 10.0, 1.0))
 	camera_pivot.rotation.x = eff_pitch + shake_y
-	camera_pivot.rotation.y = shake_x
+	camera_pivot.rotation.y = yaw + shake_x
 
 	var target_arm_len: float = float(wd["ads_arm_len"]) if is_aiming else 3.25
 	var target_arm_x: float = float(wd["ads_arm_x"]) if is_aiming else 0.62
@@ -543,18 +633,11 @@ func _physics_process(delta: float) -> void:
 	var target_fov: float = float(wd["ads_fov"]) if is_aiming else 70.0
 	camera.fov = lerpf(camera.fov, target_fov, minf(delta * 12.0, 1.0))
 
-	# Weapon switch update
+	# Weapon switch draw-up timer (model & HUD are already committed immediately)
 	var switch_prog: float = 0.0
 	if _switch_timer > 0.0:
 		_switch_timer -= delta
 		switch_prog = 1.0 - clampf(_switch_timer / maxf(_switch_duration, 0.05), 0.0, 1.0)
-		if not _switch_swapped and switch_prog >= 0.45 and _pending_weapon_id != -1:
-			_switch_swapped = true
-			current_weapon_id = _pending_weapon_id
-			soldier.set_equipped_weapon(current_weapon_id)
-			_emit_weapon_and_ammo()
-			var new_wd: Dictionary = WeaponData.get_weapon(current_weapon_id)
-			ads_changed.emit(is_aiming, bool(new_wd["has_scope"]))
 		if _switch_timer <= 0.0:
 			_switch_timer = 0.0
 			_pending_weapon_id = -1
@@ -577,13 +660,26 @@ func _physics_process(delta: float) -> void:
 			reload_progress_changed.emit(0.0)
 			_emit_weapon_and_ammo()
 
-	# Grenade charge / throw animation update
+	# Grenade charge / timed throw release synchronized with Toss Grenade.fbx
 	if _grenade_aiming:
 		_grenade_charge = minf(_grenade_charge + delta * 3.0, 1.0)
 		_update_grenade_arc()
-	if _grenade_throw_anim > 0.0:
-		_grenade_throw_anim += delta * 2.4
-		if _grenade_throw_anim >= 1.0:
+	if _grenade_throwing:
+		_grenade_throw_elapsed += delta
+		var timer_prog: float = clampf(_grenade_throw_elapsed / maxf(_grenade_throw_duration, 0.1), 0.0, 1.0)
+		if soldier != null and soldier.is_grenade_anim_active():
+			_grenade_throw_anim = maxf(soldier.get_grenade_progress(), timer_prog)
+		else:
+			_grenade_throw_anim = timer_prog
+
+		if _grenade_pending_spawn and (_grenade_throw_anim >= SoldierVisual.GRENADE_RELEASE_FRAC or _grenade_throw_elapsed >= _grenade_release_time):
+			_spawn_pending_grenade()
+
+		var anim_done: bool = (soldier == null) or (not soldier.is_grenade_anim_active() and not _grenade_pending_spawn)
+		if _grenade_throw_elapsed >= _grenade_throw_duration or (anim_done and _grenade_throw_elapsed >= _grenade_release_time + 0.12):
+			_grenade_throwing = false
+			_grenade_pending_spawn = false
+			_grenade_throw_elapsed = 0.0
 			_grenade_throw_anim = 0.0
 
 	# Hover target check & interactive weapon table check
@@ -595,7 +691,7 @@ func _physics_process(delta: float) -> void:
 		_fire_cooldown -= delta
 	var is_auto: bool = bool(wd["auto"])
 	var wants_fire: bool = false
-	if not _grenade_aiming and _grenade_throw_anim <= 0.0 and _switch_timer <= 0.0:
+	if not _grenade_aiming and not _grenade_throwing and _switch_timer <= 0.0:
 		if is_auto:
 			wants_fire = is_firing_input or (GameManager.auto_fire and _hovering_target)
 		else:
@@ -618,7 +714,7 @@ func _physics_process(delta: float) -> void:
 
 	# Animate soldier character
 	var h_speed: float = Vector2(velocity.x, velocity.z).length()
-	var local_v: Vector3 = global_transform.basis.inverse() * velocity
+	var local_v: Vector3 = soldier.global_transform.basis.inverse() * velocity
 	var rel_prog: float = (1.0 - clampf(_reload_timer / maxf(_reload_duration, 0.05), 0.0, 1.0)) if is_reloading else 0.0
 	soldier.animate(
 		delta,
@@ -690,6 +786,9 @@ func _try_fire() -> void:
 	cur_mag -= 1
 	_mag_ammo[current_weapon_id] = cur_mag
 	_fire_cooldown = float(wd["fire_rate"])
+	_fire_facing_timer = 0.45
+	_character_yaw = lerp_angle(_character_yaw, yaw, 0.42)
+	soldier.rotation.y = _character_yaw
 	_recoil_kick = float(wd["recoil_kick"])
 	_spread = minf(_spread + float(wd["spread_shot_add"]), float(wd["spread_max"]))
 	var climb: float = float(wd["recoil_climb_ads"]) if is_aiming else float(wd["recoil_climb"])
@@ -697,7 +796,7 @@ func _try_fire() -> void:
 	add_camera_shake(float(wd["shake"]))
 
 	SoundFX.play_weapon_shot(current_weapon_id)
-	soldier.trigger_fire_anim()
+	soldier.trigger_fire_anim(is_crouching)
 	soldier.trigger_muzzle_flash(clampf(float(wd["recoil_kick"]), 0.7, 1.5))
 	GameManager.register_shot()
 	ammo_changed.emit(cur_mag, int(_reserve_ammo.get(current_weapon_id, 0)), int(wd["mag_size"]), false)

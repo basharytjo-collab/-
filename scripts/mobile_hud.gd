@@ -36,6 +36,17 @@ var btn_switch: Button
 var btn_use: Button
 var btn_settings: Button
 
+# Vector icons attached to action buttons
+var _icon_aim: TacticalIcon
+var _icon_reload: TacticalIcon
+var _icon_jump: TacticalIcon
+var _icon_crouch: TacticalIcon
+var _icon_grenade: TacticalIcon
+var _icon_switch: TacticalIcon
+var _icon_settings: TacticalIcon
+var _switch_tween: Tween = null
+var _slot_tween: Tween = null
+
 var _custom_controls: Dictionary = {}
 var _default_layout: Dictionary = {}
 var _editing_layout: Dictionary = {}
@@ -80,8 +91,11 @@ var _sb_aim_off: StyleBoxFlat
 var _sb_aim_on: StyleBoxFlat
 var _sb_crh_off: StyleBoxFlat
 var _sb_crh_on: StyleBoxFlat
+var _sb_grn_frag: StyleBoxFlat
+var _sb_grn_smoke: StyleBoxFlat
 var _sb_tab_off: StyleBoxFlat
 var _sb_tab_on: StyleBoxFlat
+var _sb_weapon_on: Dictionary = {}
 
 # Touch tracking
 var _look_finger_id: int = -1
@@ -91,6 +105,305 @@ var _fire_btn_pressed: bool = false
 var _grenade_btn_pressed: bool = false
 var _popup_timer: float = 0.0
 var _toast_timer: float = 0.0
+
+
+class TacticalIcon extends Control:
+	var icon_type: String = ""
+	var icon_color: Color = Color(0.95, 0.98, 1.0, 0.96)
+	var accent_color: Color = Color(1.0, 0.84, 0.30, 0.98)
+	var badge_count: int = -1
+	var is_active: bool = false
+	var flip_phase: float = 0.0
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func configure(itype: String, col: Color, acc: Color = Color(1.0, 0.84, 0.30, 0.98)) -> void:
+		icon_type = itype
+		icon_color = col
+		accent_color = acc
+		queue_redraw()
+
+	func _draw() -> void:
+		var sz: Vector2 = size
+		if sz.x < 8.0 or sz.y < 8.0:
+			return
+		var c: Vector2 = sz * 0.5
+		var s: float = minf(sz.x, sz.y) * 0.5
+		var sh: Color = Color(0.0, 0.0, 0.0, 0.52)
+		var col: Color = accent_color if is_active else icon_color
+
+		match icon_type:
+			"aim":
+				_draw_aim_icon(c, s, col, sh)
+			"crouch":
+				_draw_crouch_icon(c, s, col, sh)
+			"jump":
+				_draw_jump_icon(c, s, col, sh)
+			"reload":
+				_draw_reload_icon(c, s, col, sh)
+			"grenade":
+				_draw_grenade_icon(c, s, col, sh)
+			"switch":
+				_draw_switch_icon(c, s, col, sh)
+			"settings":
+				_draw_settings_icon(c, s, col, sh)
+
+	func _draw_aim_icon(c: Vector2, s: float, col: Color, sh: Color) -> void:
+		var r: float = s * 0.50
+		var tick_in: float = r * 0.58
+		var tick_out: float = r * 1.32
+		# Outer optic ring with shadow
+		draw_arc(c + Vector2(0.0, 1.0), r, 0.0, TAU, 32, sh, 4.4, true)
+		draw_arc(c, r, 0.0, TAU, 32, col, 2.4, true)
+		# Cardinal ticks
+		var dirs: Array[Vector2] = [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]
+		for d: Vector2 in dirs:
+			draw_line(c + d * tick_in + Vector2(0.0, 1.0), c + d * tick_out + Vector2(0.0, 1.0), sh, 4.4)
+			draw_line(c + d * tick_in, c + d * tick_out, col, 2.5)
+		# Crisp center dot
+		draw_circle(c + Vector2(0.0, 1.0), s * 0.125, sh)
+		draw_circle(c, s * 0.105, accent_color if is_active else Color(1.0, 0.42, 0.30, 0.96))
+
+	func _draw_crouch_icon(c: Vector2, s: float, col: Color, sh: Color) -> void:
+		# Subtle ground baseline
+		var ground_y: float = c.y + s * 0.46
+		draw_line(Vector2(c.x - s * 0.46, ground_y + 1.0), Vector2(c.x + s * 0.46, ground_y + 1.0), sh, 4.0)
+		draw_line(Vector2(c.x - s * 0.46, ground_y), Vector2(c.x + s * 0.46, ground_y), Color(col.r, col.g, col.b, 0.55), 2.2)
+
+		# Crouched soldier silhouette (head, hunched torso, arms forward, bent legs)
+		var head: Vector2 = c + Vector2(s * 0.08, -s * 0.30)
+		var shoulder: Vector2 = c + Vector2(s * 0.02, -s * 0.10)
+		var hip: Vector2 = c + Vector2(-s * 0.18, s * 0.14)
+		var knee_f: Vector2 = c + Vector2(s * 0.12, s * 0.16)
+		var foot_f: Vector2 = c + Vector2(s * 0.14, s * 0.42)
+		var knee_b: Vector2 = c + Vector2(-s * 0.24, s * 0.40)
+		var foot_b: Vector2 = c + Vector2(-s * 0.40, s * 0.40)
+		var hand_f: Vector2 = c + Vector2(s * 0.30, -s * 0.04)
+
+		var lw: float = maxf(s * 0.16, 4.0)
+		var off: Vector2 = Vector2(0.0, 1.2)
+		# Shadow pass
+		draw_circle(head + off, s * 0.165, sh)
+		draw_line(shoulder + off, hip + off, sh, lw + 1.6)
+		draw_line(shoulder + off, hand_f + off, sh, lw * 0.72 + 1.4)
+		draw_line(hip + off, knee_f + off, sh, lw * 0.85 + 1.4)
+		draw_line(knee_f + off, foot_f + off, sh, lw * 0.85 + 1.4)
+		draw_line(hip + off, knee_b + off, sh, lw * 0.82 + 1.4)
+		draw_line(knee_b + off, foot_b + off, sh, lw * 0.82 + 1.4)
+
+		# Foreground silhouette pass
+		draw_circle(head, s * 0.155, col)
+		draw_line(shoulder, hip, col, lw)
+		draw_line(shoulder, hand_f, col, lw * 0.70)
+		draw_line(hip, knee_f, col, lw * 0.84)
+		draw_line(knee_f, foot_f, col, lw * 0.84)
+		draw_line(hip, knee_b, col, lw * 0.80)
+		draw_line(knee_b, foot_b, col, lw * 0.80)
+		# Joint caps for smooth rounded look
+		draw_circle(shoulder, lw * 0.48, col)
+		draw_circle(hip, lw * 0.46, col)
+		draw_circle(knee_f, lw * 0.40, col)
+		draw_circle(knee_b, lw * 0.38, col)
+
+	func _draw_jump_icon(c: Vector2, s: float, col: Color, sh: Color) -> void:
+		var off: Vector2 = Vector2(0.0, 1.2)
+		# Takeoff baseline
+		var base_y: float = c.y + s * 0.46
+		draw_line(Vector2(c.x - s * 0.42, base_y) + off, Vector2(c.x + s * 0.42, base_y) + off, sh, 4.4)
+		draw_line(Vector2(c.x - s * 0.42, base_y), Vector2(c.x + s * 0.42, base_y), Color(col.r, col.g, col.b, 0.58), 2.6)
+
+		# Lower bold chevron arrow + stem
+		var tip_y: float = c.y - s * 0.46
+		var mid_y: float = c.y - s * 0.08
+		var shaft_bot: float = c.y + s * 0.28
+		var wing_x: float = s * 0.34
+		var chev_pts: PackedVector2Array = PackedVector2Array([
+			Vector2(c.x - wing_x, mid_y + s * 0.10),
+			Vector2(c.x, tip_y + s * 0.16),
+			Vector2(c.x + wing_x, mid_y + s * 0.10),
+		])
+		var chev_sh: PackedVector2Array = PackedVector2Array([
+			chev_pts[0] + off, chev_pts[1] + off, chev_pts[2] + off
+		])
+		# Upper echo chevron
+		var top_pts: PackedVector2Array = PackedVector2Array([
+			Vector2(c.x - wing_x * 0.68, tip_y + s * 0.18),
+			Vector2(c.x, tip_y - s * 0.02),
+			Vector2(c.x + wing_x * 0.68, tip_y + s * 0.18),
+		])
+		var top_sh: PackedVector2Array = PackedVector2Array([
+			top_pts[0] + off, top_pts[1] + off, top_pts[2] + off
+		])
+		var lw: float = maxf(s * 0.15, 3.8)
+		draw_line(Vector2(c.x, tip_y + s * 0.20) + off, Vector2(c.x, shaft_bot) + off, sh, lw + 1.8)
+		draw_polyline(chev_sh, sh, lw + 1.8, true)
+		draw_polyline(top_sh, sh, lw * 0.78 + 1.4, true)
+
+		draw_line(Vector2(c.x, tip_y + s * 0.20), Vector2(c.x, shaft_bot), col, lw)
+		draw_polyline(chev_pts, col, lw, true)
+		draw_polyline(top_pts, Color(col.r, col.g, col.b, 0.72), lw * 0.72, true)
+
+	func _draw_reload_icon(c: Vector2, s: float, col: Color, sh: Color) -> void:
+		var r: float = s * 0.50
+		var a_start: float = -PI * 0.42
+		var a_end: float = PI * 1.15
+		var lw: float = maxf(s * 0.145, 3.4)
+		var off: Vector2 = Vector2(0.0, 1.2)
+		# Circular arrow arc
+		draw_arc(c + off, r, a_start, a_end, 28, sh, lw + 1.8, true)
+		draw_arc(c, r, a_start, a_end, 28, col, lw, true)
+		# Arrowhead at a_start pointing clockwise
+		var tip_dir: Vector2 = Vector2(cos(a_start), sin(a_start))
+		var tan_dir: Vector2 = Vector2(-sin(a_start), cos(a_start))
+		var tip_pos: Vector2 = c + tip_dir * r - tan_dir * (s * 0.08)
+		var tri: PackedVector2Array = PackedVector2Array([
+			tip_pos + tan_dir * (s * 0.24),
+			tip_pos - tip_dir * (s * 0.20) - tan_dir * (s * 0.10),
+			tip_pos + tip_dir * (s * 0.20) - tan_dir * (s * 0.10),
+		])
+		var tri_sh: PackedVector2Array = PackedVector2Array([tri[0] + off, tri[1] + off, tri[2] + off])
+		draw_colored_polygon(tri_sh, sh)
+		draw_colored_polygon(tri, col)
+
+		# Small cartridge / bullet centered inside the ring
+		var bw: float = s * 0.18
+		var bh: float = s * 0.28
+		var body_rect: Rect2 = Rect2(c.x - bw * 0.5, c.y - bh * 0.15, bw, bh * 0.72)
+		draw_rect(Rect2(body_rect.position + off, body_rect.size), sh)
+		draw_rect(body_rect, Color(col.r, col.g, col.b, 0.90))
+		var nose: PackedVector2Array = PackedVector2Array([
+			Vector2(c.x - bw * 0.5, c.y - bh * 0.15),
+			Vector2(c.x, c.y - bh * 0.78),
+			Vector2(c.x + bw * 0.5, c.y - bh * 0.15),
+		])
+		draw_colored_polygon(nose, Color(col.r, col.g, col.b, 0.90))
+
+	func _draw_grenade_icon(c: Vector2, s: float, col: Color, sh: Color) -> void:
+		var off: Vector2 = Vector2(0.0, 1.2)
+		var body_c: Vector2 = c + Vector2(-s * 0.02, s * 0.12)
+		var body_rx: float = s * 0.31
+		var body_ry: float = s * 0.38
+		var body_pts: PackedVector2Array = PackedVector2Array()
+		var body_sh: PackedVector2Array = PackedVector2Array()
+		var segs: int = 20
+		for i: int in range(segs):
+			var ang: float = TAU * float(i) / float(segs)
+			var pt: Vector2 = body_c + Vector2(cos(ang) * body_rx, sin(ang) * body_ry)
+			body_pts.append(pt)
+			body_sh.append(pt + off)
+
+		# Shadow + solid grenade body
+		draw_colored_polygon(body_sh, sh)
+		draw_colored_polygon(body_pts, col)
+
+		# Horizontal/vertical tactical band ribbing
+		var rib_col: Color = Color(0.16, 0.10, 0.08, 0.45)
+		draw_line(body_c + Vector2(-body_rx * 0.90, -body_ry * 0.28), body_c + Vector2(body_rx * 0.90, -body_ry * 0.28), rib_col, 2.0)
+		draw_line(body_c + Vector2(-body_rx * 0.95, body_ry * 0.16), body_c + Vector2(body_rx * 0.95, body_ry * 0.16), rib_col, 2.0)
+		draw_line(body_c + Vector2(0.0, -body_ry * 0.78), body_c + Vector2(0.0, body_ry * 0.78), rib_col, 1.8)
+
+		# Accent stripe across middle
+		draw_line(body_c + Vector2(-body_rx * 0.92, -body_ry * 0.06), body_c + Vector2(body_rx * 0.92, -body_ry * 0.06), accent_color, 3.0)
+
+		# Fuse collar at top
+		var neck_rect: Rect2 = Rect2(body_c.x - s * 0.14, body_c.y - body_ry - s * 0.16, s * 0.28, s * 0.20)
+		draw_rect(Rect2(neck_rect.position + off, neck_rect.size), sh)
+		draw_rect(neck_rect, col)
+
+		# Curved safety lever / spoon on right side
+		var lever_pts: PackedVector2Array = PackedVector2Array([
+			Vector2(body_c.x + s * 0.08, neck_rect.position.y + 1.0),
+			Vector2(body_c.x + body_rx + s * 0.12, body_c.y - body_ry * 0.62),
+			Vector2(body_c.x + body_rx + s * 0.14, body_c.y + body_ry * 0.20),
+		])
+		draw_polyline(lever_pts, col, maxf(s * 0.095, 2.4), true)
+
+		# Pull ring on left side
+		var ring_c: Vector2 = Vector2(body_c.x - s * 0.24, neck_rect.position.y + s * 0.09)
+		draw_arc(ring_c + off, s * 0.13, 0.0, TAU, 16, sh, 3.2, true)
+		draw_arc(ring_c, s * 0.13, 0.0, TAU, 16, accent_color, 2.0, true)
+
+		# Compact high-contrast count badge in bottom-right
+		if badge_count >= 0:
+			var font: Font = ThemeDB.fallback_font
+			if font != null:
+				var bc: Vector2 = Vector2(size.x - s * 0.42, size.y - s * 0.42)
+				var br: float = maxf(s * 0.30, 8.5)
+				var bbg: Color = Color(0.10, 0.12, 0.16, 0.94) if badge_count > 0 else Color(0.42, 0.12, 0.10, 0.94)
+				draw_circle(bc, br, bbg)
+				draw_arc(bc, br, 0.0, TAU, 16, accent_color if badge_count > 0 else Color(1.0, 0.36, 0.28, 0.92), 1.6, true)
+				var txt: String = str(badge_count)
+				var fsize: int = maxi(int(round(s * 0.38)), 10)
+				var tsize: Vector2 = font.get_string_size(txt, HORIZONTAL_ALIGNMENT_CENTER, -1, fsize)
+				var tpos: Vector2 = Vector2(bc.x - tsize.x * 0.5, bc.y + fsize * 0.35)
+				draw_string(font, tpos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, Color(1.0, 1.0, 1.0, 0.98))
+
+	func _draw_switch_icon(c: Vector2, s: float, col: Color, sh: Color) -> void:
+		var off: Vector2 = Vector2(0.0, 1.2)
+		var lw: float = maxf(s * 0.145, 3.2)
+		var slide: float = sin(flip_phase * PI) * s * 0.14
+		var x_l: float = c.x - s * 0.46
+		var x_r: float = c.x + s * 0.46
+		var y_top: float = c.y - s * 0.22
+		var y_bot: float = c.y + s * 0.22
+		var ah: float = s * 0.22
+
+		# Top arrow (->)
+		var t_l: Vector2 = Vector2(x_l + slide, y_top)
+		var t_r: Vector2 = Vector2(x_r - s * 0.10 + slide, y_top)
+		var t_tip: Vector2 = Vector2(x_r + slide, y_top)
+		var top_tri: PackedVector2Array = PackedVector2Array([
+			t_tip,
+			Vector2(t_tip.x - ah * 1.1, y_top - ah * 0.85),
+			Vector2(t_tip.x - ah * 1.1, y_top + ah * 0.85),
+		])
+		draw_line(t_l + off, t_r + off, sh, lw + 1.8)
+		draw_colored_polygon(PackedVector2Array([top_tri[0] + off, top_tri[1] + off, top_tri[2] + off]), sh)
+		draw_line(t_l, t_r, col, lw)
+		draw_colored_polygon(top_tri, col)
+
+		# Bottom arrow (<-)
+		var b_l: Vector2 = Vector2(x_l + s * 0.10 - slide, y_bot)
+		var b_r: Vector2 = Vector2(x_r - slide, y_bot)
+		var b_tip: Vector2 = Vector2(x_l - slide, y_bot)
+		var bot_tri: PackedVector2Array = PackedVector2Array([
+			b_tip,
+			Vector2(b_tip.x + ah * 1.1, y_bot - ah * 0.85),
+			Vector2(b_tip.x + ah * 1.1, y_bot + ah * 0.85),
+		])
+		draw_line(b_l + off, b_r + off, sh, lw + 1.8)
+		draw_colored_polygon(PackedVector2Array([bot_tri[0] + off, bot_tri[1] + off, bot_tri[2] + off]), sh)
+		draw_line(b_l, b_r, accent_color, lw)
+		draw_colored_polygon(bot_tri, accent_color)
+
+	func _draw_settings_icon(c: Vector2, s: float, col: Color, sh: Color) -> void:
+		var off: Vector2 = Vector2(0.0, 1.0)
+		var teeth: int = 8
+		var r_outer: float = s * 0.62
+		var r_inner: float = s * 0.44
+		var r_hole: float = s * 0.22
+		var pts: PackedVector2Array = PackedVector2Array()
+		var pts_sh: PackedVector2Array = PackedVector2Array()
+		var step: float = TAU / float(teeth)
+		for i: int in range(teeth):
+			var base_a: float = float(i) * step
+			var p0: Vector2 = c + Vector2(cos(base_a - step * 0.28), sin(base_a - step * 0.28)) * r_inner
+			var p1: Vector2 = c + Vector2(cos(base_a - step * 0.16), sin(base_a - step * 0.16)) * r_outer
+			var p2: Vector2 = c + Vector2(cos(base_a + step * 0.16), sin(base_a + step * 0.16)) * r_outer
+			var p3: Vector2 = c + Vector2(cos(base_a + step * 0.28), sin(base_a + step * 0.28)) * r_inner
+			pts.append(p0)
+			pts.append(p1)
+			pts.append(p2)
+			pts.append(p3)
+			pts_sh.append(p0 + off)
+			pts_sh.append(p1 + off)
+			pts_sh.append(p2 + off)
+			pts_sh.append(p3 + off)
+		draw_colored_polygon(pts_sh, sh)
+		draw_colored_polygon(pts, col)
+		draw_circle(c, r_hole, Color(0.09, 0.13, 0.18, 0.96))
+		draw_arc(c, r_hole, 0.0, TAU, 20, col, 1.8, true)
 
 const CONTROL_LABELS: Dictionary = {
 	"joystick": "JOYSTICK",
@@ -148,14 +461,48 @@ func _ready() -> void:
 	_refresh_settings_ui()
 	_apply_graphics_settings()
 
+	if player != null:
+		var init_wd: Dictionary = WeaponData.get_weapon(player.current_weapon_id)
+		_apply_weapon_hud_selection(player.current_weapon_id, init_wd, false)
+		_on_grenade_changed(
+			player.active_grenade_type,
+			int(player.grenade_counts.get(WeaponData.GrenadeType.FRAG, 0)),
+			int(player.grenade_counts.get(WeaponData.GrenadeType.SMOKE, 0))
+		)
+		_on_ammo_changed(
+			int(player._mag_ammo.get(player.current_weapon_id, 0)),
+			int(player._reserve_ammo.get(player.current_weapon_id, 0)),
+			int(init_wd["mag_size"]),
+			player.is_reloading
+		)
+		_on_ads_changed(player.is_aiming, bool(init_wd["has_scope"]))
+		_on_crouch_changed(player.is_crouching)
+
 
 func _init_cached_styles() -> void:
-	_sb_aim_off = _make_style(Color(0.10, 0.14, 0.19, 0.68), Color(0.88, 0.92, 0.96, 0.56), 2, 34)
-	_sb_aim_on = _make_style(Color(0.18, 0.56, 0.30, 0.88), Color(0.45, 1.0, 0.62, 0.95), 2, 34)
-	_sb_crh_off = _make_style(Color(0.10, 0.14, 0.19, 0.66), Color(0.88, 0.92, 0.96, 0.50), 2, 30)
-	_sb_crh_on = _make_style(Color(0.72, 0.54, 0.16, 0.88), Color(1.0, 0.88, 0.38, 0.95), 2, 30)
+	_sb_aim_off = _make_style(Color(0.10, 0.14, 0.19, 0.68), Color(0.88, 0.92, 0.96, 0.56), 2, 36)
+	_sb_aim_on = _make_style(Color(0.14, 0.46, 0.26, 0.90), Color(0.42, 1.0, 0.60, 0.98), 2, 36)
+	_sb_crh_off = _make_style(Color(0.10, 0.14, 0.19, 0.66), Color(0.88, 0.92, 0.96, 0.50), 2, 32)
+	_sb_crh_on = _make_style(Color(0.68, 0.48, 0.12, 0.92), Color(1.0, 0.88, 0.36, 0.98), 2, 32)
+	_sb_grn_frag = _make_style(Color(0.38, 0.16, 0.11, 0.84), Color(1.0, 0.56, 0.24, 0.90), 2, 32)
+	_sb_grn_smoke = _make_style(Color(0.14, 0.26, 0.36, 0.84), Color(0.56, 0.86, 1.0, 0.90), 2, 32)
 	_sb_tab_off = _make_style(Color(0.12, 0.16, 0.22, 0.85), Color(0.45, 0.54, 0.66, 0.45), 1, 8)
 	_sb_tab_on = _make_style(Color(0.88, 0.66, 0.18, 0.92), Color(1.0, 0.88, 0.42, 0.98), 2, 8)
+	_sb_weapon_on.clear()
+	for wid_var: Variant in WeaponData.ORDER:
+		var wid: int = int(wid_var)
+		var wd: Dictionary = WeaponData.get_weapon(wid)
+		var acc: Color = wd["accent"] as Color
+		_sb_weapon_on[wid] = _make_style(Color(acc.r * 0.42, acc.g * 0.42, acc.b * 0.42, 0.94), acc, 2, 8)
+
+
+func _attach_icon(btn: Button, itype: String, icon_col: Color, accent_col: Color) -> TacticalIcon:
+	var icon: TacticalIcon = TacticalIcon.new()
+	icon.set_anchors_preset(Control.PRESET_FULL_RECT)
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon.configure(itype, icon_col, accent_col)
+	btn.add_child(icon)
+	return icon
 
 
 func _make_style(bg: Color, border: Color, border_w: int = 2, radius: int = 28) -> StyleBoxFlat:
@@ -276,7 +623,7 @@ func _get_effective_entry(ctrl_id: String, layout: Dictionary) -> Dictionary:
 	var base: Dictionary = _default_layout.get(ctrl_id, {"pos": Vector2(100, 100), "scale": 1.0, "opacity": 1.0})
 	if layout.has(ctrl_id) and layout[ctrl_id] is Dictionary:
 		var custom: Dictionary = layout[ctrl_id]
-		var pos = custom.get("pos", base["pos"])
+		var pos: Variant = custom.get("pos", base["pos"])
 		if pos is Vector2:
 			return {
 				"pos": pos,
@@ -356,10 +703,8 @@ func _input(event: InputEvent) -> void:
 			if _is_inside_control(frag_btn, event.position, 4.0) or _is_inside_control(smoke_btn, event.position, 4.0):
 				return
 
-			# Right side / free screen drag turns camera
-			var vp_size: Vector2 = get_viewport().get_visible_rect().size
-			var joy_right: float = joystick.position.x + joystick.size.x * joystick.scale.x + 12.0
-			if _look_finger_id == -1 and (event.position.x > maxf(vp_size.x * 0.28, joy_right)):
+			# Free screen drag anywhere outside the joystick/buttons orbits camera
+			if _look_finger_id == -1 and not _is_inside_control(joystick, event.position, 26.0):
 				_look_finger_id = event.index
 		else:
 			if event.index == _fire_finger_id:
@@ -526,12 +871,12 @@ func _build_ui() -> void:
 	_custom_controls["mode"] = mode_btn
 
 	btn_settings = Button.new()
-	btn_settings.text = "SET"
-	btn_settings.custom_minimum_size = Vector2(72, 46)
-	btn_settings.size = Vector2(72, 46)
-	btn_settings.position = Vector2(1190, 16)
-	btn_settings.add_theme_font_size_override("font_size", 15)
-	_style_tactical_btn(btn_settings, Color(0.09, 0.13, 0.18, 0.78), Color(0.75, 0.84, 0.94, 0.65), 10)
+	btn_settings.text = ""
+	btn_settings.custom_minimum_size = Vector2(56, 46)
+	btn_settings.size = Vector2(56, 46)
+	btn_settings.position = Vector2(1206, 16)
+	_style_tactical_btn(btn_settings, Color(0.09, 0.13, 0.18, 0.78), Color(0.75, 0.84, 0.94, 0.65), 12)
+	_icon_settings = _attach_icon(btn_settings, "settings", Color(0.92, 0.96, 1.0, 0.96), Color(1.0, 0.84, 0.30, 0.98))
 	btn_settings.pressed.connect(func():
 		SoundFX.play_beep()
 		_open_settings()
@@ -612,11 +957,11 @@ func _build_ui() -> void:
 	# --- BOTTOM CENTER WEAPON / AMMO / GRENADE STRIP ---
 	var bottom_bar: PanelContainer = PanelContainer.new()
 	bottom_bar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	bottom_bar.offset_left = -196
-	bottom_bar.offset_right = 196
-	bottom_bar.offset_top = -84
+	bottom_bar.offset_left = -208
+	bottom_bar.offset_right = 208
+	bottom_bar.offset_top = -88
 	bottom_bar.offset_bottom = -12
-	var bb_sb: StyleBoxFlat = _make_style(Color(0.06, 0.09, 0.13, 0.76), Color(0.84, 0.88, 0.94, 0.34), 1, 12)
+	var bb_sb: StyleBoxFlat = _make_style(Color(0.06, 0.09, 0.13, 0.78), Color(0.84, 0.88, 0.94, 0.36), 1, 12)
 	bb_sb.content_margin_left = 12
 	bb_sb.content_margin_right = 12
 	bb_sb.content_margin_top = 6
@@ -625,7 +970,7 @@ func _build_ui() -> void:
 	root.add_child(bottom_bar)
 
 	var bvb: VBoxContainer = VBoxContainer.new()
-	bvb.add_theme_constant_override("separation", 4)
+	bvb.add_theme_constant_override("separation", 5)
 	bottom_bar.add_child(bvb)
 
 	var info_row: HBoxContainer = HBoxContainer.new()
@@ -650,13 +995,15 @@ func _build_ui() -> void:
 	quick_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	bvb.add_child(quick_row)
 
-	for wid in WeaponData.ORDER:
+	for wid_var: Variant in WeaponData.ORDER:
+		var wid: int = int(wid_var)
 		var wd: Dictionary = WeaponData.get_weapon(wid)
 		var qb: Button = Button.new()
-		qb.text = wd["short"]
-		qb.custom_minimum_size = Vector2(46, 26)
+		qb.text = String(wd["short"])
+		qb.custom_minimum_size = Vector2(50, 30)
+		qb.pivot_offset = Vector2(25.0, 15.0)
 		qb.add_theme_font_size_override("font_size", 12)
-		_style_tactical_btn(qb, Color(0.11, 0.15, 0.21, 0.82), Color(0.65, 0.74, 0.86, 0.45), 6)
+		_style_tactical_btn(qb, Color(0.11, 0.15, 0.21, 0.82), Color(0.65, 0.74, 0.86, 0.45), 8)
 		qb.pressed.connect(func():
 			if player != null:
 				player.equip_weapon(wid)
@@ -666,9 +1013,9 @@ func _build_ui() -> void:
 
 	frag_btn = Button.new()
 	frag_btn.text = "F:3"
-	frag_btn.custom_minimum_size = Vector2(52, 26)
+	frag_btn.custom_minimum_size = Vector2(54, 30)
 	frag_btn.add_theme_font_size_override("font_size", 12)
-	_style_tactical_btn(frag_btn, Color(0.32, 0.16, 0.12, 0.88), Color(0.96, 0.48, 0.24, 0.85), 6)
+	_style_tactical_btn(frag_btn, Color(0.32, 0.16, 0.12, 0.88), Color(0.96, 0.48, 0.24, 0.85), 8)
 	frag_btn.pressed.connect(func():
 		if player != null and player.active_grenade_type != WeaponData.GrenadeType.FRAG:
 			player.toggle_grenade_type()
@@ -677,9 +1024,9 @@ func _build_ui() -> void:
 
 	smoke_btn = Button.new()
 	smoke_btn.text = "S:3"
-	smoke_btn.custom_minimum_size = Vector2(52, 26)
+	smoke_btn.custom_minimum_size = Vector2(54, 30)
 	smoke_btn.add_theme_font_size_override("font_size", 12)
-	_style_tactical_btn(smoke_btn, Color(0.14, 0.22, 0.28, 0.85), Color(0.65, 0.84, 0.96, 0.65), 6)
+	_style_tactical_btn(smoke_btn, Color(0.14, 0.22, 0.28, 0.85), Color(0.65, 0.84, 0.96, 0.65), 8)
 	smoke_btn.pressed.connect(func():
 		if player != null and player.active_grenade_type != WeaponData.GrenadeType.SMOKE:
 			player.toggle_grenade_type()
@@ -704,10 +1051,10 @@ func _build_ui() -> void:
 	_custom_controls["fire"] = btn_fire
 
 	btn_aim = Button.new()
-	btn_aim.text = "AIM"
-	btn_aim.size = Vector2(78, 72)
-	btn_aim.add_theme_font_size_override("font_size", 17)
-	_style_tactical_btn(btn_aim, Color(0.10, 0.14, 0.19, 0.68), Color(0.88, 0.92, 0.96, 0.56), 36)
+	btn_aim.text = ""
+	btn_aim.size = Vector2(76, 76)
+	_style_tactical_btn(btn_aim, Color(0.10, 0.14, 0.19, 0.68), Color(0.88, 0.92, 0.96, 0.56), 38)
+	_icon_aim = _attach_icon(btn_aim, "aim", Color(0.96, 0.98, 1.0, 0.96), Color(0.50, 1.0, 0.66, 0.98))
 	btn_aim.pressed.connect(func():
 		if not _customizer_active and player != null:
 			player.toggle_ads()
@@ -716,10 +1063,10 @@ func _build_ui() -> void:
 	_custom_controls["aim"] = btn_aim
 
 	btn_reload = Button.new()
-	btn_reload.text = "RLD"
-	btn_reload.size = Vector2(72, 68)
-	btn_reload.add_theme_font_size_override("font_size", 15)
-	_style_tactical_btn(btn_reload, Color(0.10, 0.14, 0.19, 0.68), Color(0.88, 0.92, 0.96, 0.52), 34)
+	btn_reload.text = ""
+	btn_reload.size = Vector2(70, 70)
+	_style_tactical_btn(btn_reload, Color(0.10, 0.14, 0.19, 0.68), Color(0.88, 0.92, 0.96, 0.52), 35)
+	_icon_reload = _attach_icon(btn_reload, "reload", Color(0.94, 0.97, 1.0, 0.96), Color(1.0, 0.84, 0.30, 0.98))
 	btn_reload.pressed.connect(func():
 		if not _customizer_active and player != null:
 			player.trigger_reload()
@@ -728,10 +1075,10 @@ func _build_ui() -> void:
 	_custom_controls["reload"] = btn_reload
 
 	btn_jump = Button.new()
-	btn_jump.text = "JMP"
-	btn_jump.size = Vector2(72, 68)
-	btn_jump.add_theme_font_size_override("font_size", 15)
-	_style_tactical_btn(btn_jump, Color(0.10, 0.14, 0.19, 0.68), Color(0.88, 0.92, 0.96, 0.52), 34)
+	btn_jump.text = ""
+	btn_jump.size = Vector2(70, 70)
+	_style_tactical_btn(btn_jump, Color(0.10, 0.14, 0.19, 0.68), Color(0.88, 0.92, 0.96, 0.52), 35)
+	_icon_jump = _attach_icon(btn_jump, "jump", Color(0.95, 0.98, 1.0, 0.96), Color(1.0, 0.88, 0.42, 0.98))
 	btn_jump.pressed.connect(func():
 		if not _customizer_active and player != null:
 			player.trigger_jump()
@@ -740,10 +1087,10 @@ func _build_ui() -> void:
 	_custom_controls["jump"] = btn_jump
 
 	btn_crouch = Button.new()
-	btn_crouch.text = "CRH"
-	btn_crouch.size = Vector2(68, 64)
-	btn_crouch.add_theme_font_size_override("font_size", 14)
-	_style_tactical_btn(btn_crouch, Color(0.10, 0.14, 0.19, 0.66), Color(0.88, 0.92, 0.96, 0.50), 32)
+	btn_crouch.text = ""
+	btn_crouch.size = Vector2(68, 68)
+	_style_tactical_btn(btn_crouch, Color(0.10, 0.14, 0.19, 0.66), Color(0.88, 0.92, 0.96, 0.50), 34)
+	_icon_crouch = _attach_icon(btn_crouch, "crouch", Color(0.95, 0.98, 1.0, 0.96), Color(1.0, 0.94, 0.62, 0.98))
 	btn_crouch.pressed.connect(func():
 		if not _customizer_active and player != null:
 			player.toggle_crouch()
@@ -752,19 +1099,20 @@ func _build_ui() -> void:
 	_custom_controls["crouch"] = btn_crouch
 
 	btn_grenade = Button.new()
-	btn_grenade.text = "GRN"
-	btn_grenade.size = Vector2(68, 64)
-	btn_grenade.add_theme_font_size_override("font_size", 14)
-	_style_tactical_btn(btn_grenade, Color(0.38, 0.18, 0.12, 0.78), Color(1.0, 0.56, 0.24, 0.85), 32)
+	btn_grenade.text = ""
+	btn_grenade.size = Vector2(68, 68)
+	_style_tactical_btn(btn_grenade, Color(0.38, 0.16, 0.11, 0.84), Color(1.0, 0.56, 0.24, 0.90), 34)
 	btn_grenade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_icon_grenade = _attach_icon(btn_grenade, "grenade", Color(0.96, 0.96, 0.94, 0.96), Color(1.0, 0.64, 0.22, 0.98))
+	_icon_grenade.badge_count = 3
 	root.add_child(btn_grenade)
 	_custom_controls["grenade"] = btn_grenade
 
 	btn_switch = Button.new()
-	btn_switch.text = "SWP"
+	btn_switch.text = ""
 	btn_switch.size = Vector2(68, 56)
-	btn_switch.add_theme_font_size_override("font_size", 14)
-	_style_tactical_btn(btn_switch, Color(0.12, 0.18, 0.26, 0.74), Color(0.60, 0.82, 1.0, 0.68), 16)
+	_style_tactical_btn(btn_switch, Color(0.12, 0.18, 0.26, 0.78), Color(0.60, 0.82, 1.0, 0.72), 18)
+	_icon_switch = _attach_icon(btn_switch, "switch", Color(0.94, 0.98, 1.0, 0.96), Color(0.48, 0.86, 1.0, 0.98))
 	btn_switch.pressed.connect(func():
 		if not _customizer_active and player != null:
 			player.cycle_weapon()
@@ -802,18 +1150,34 @@ func _build_ui() -> void:
 func _draw_fire_button() -> void:
 	var c: Vector2 = btn_fire.size * 0.5
 	var r: float = 52.0
-	var bg: Color = Color(0.92, 0.34, 0.18, 0.90) if _fire_btn_pressed else Color(0.84, 0.24, 0.16, 0.66)
-	var border: Color = Color(1.0, 0.88, 0.38, 0.98) if _fire_btn_pressed else Color(1.0, 0.82, 0.62, 0.85)
-	btn_fire.draw_circle(c, r + 4.0, Color(0, 0, 0, 0.36))
+	var bg: Color = Color(0.94, 0.36, 0.16, 0.92) if _fire_btn_pressed else Color(0.82, 0.20, 0.14, 0.72)
+	var border: Color = Color(1.0, 0.90, 0.40, 0.98) if _fire_btn_pressed else Color(1.0, 0.80, 0.56, 0.88)
+	var inner_ring: Color = Color(1.0, 0.92, 0.68, 0.36) if _fire_btn_pressed else Color(1.0, 0.84, 0.70, 0.20)
+	btn_fire.draw_circle(c + Vector2(0.0, 2.0), r + 4.0, Color(0.0, 0.0, 0.0, 0.40))
 	btn_fire.draw_circle(c, r, bg)
-	btn_fire.draw_arc(c, r, 0.0, TAU, 40, border, 3.5, true)
-	var ic: Color = Color(1, 1, 1, 0.96)
-	btn_fire.draw_arc(c, 22.0, 0.0, TAU, 24, ic, 2.5, true)
-	btn_fire.draw_circle(c, 5.5, ic)
-	btn_fire.draw_line(c + Vector2(-28, 0), c + Vector2(-12, 0), ic, 2.8)
-	btn_fire.draw_line(c + Vector2(12, 0), c + Vector2(28, 0), ic, 2.8)
-	btn_fire.draw_line(c + Vector2(0, -28), c + Vector2(0, -12), ic, 2.8)
-	btn_fire.draw_line(c + Vector2(0, 12), c + Vector2(0, 28), ic, 2.8)
+	btn_fire.draw_arc(c, r, 0.0, TAU, 44, border, 3.6, true)
+	btn_fire.draw_arc(c, r - 6.0, 0.0, TAU, 40, inner_ring, 1.6, true)
+	# Crisp shadowed tactical reticle + center bullet dot
+	var sh: Color = Color(0.0, 0.0, 0.0, 0.46)
+	var ic: Color = Color(1.0, 1.0, 1.0, 0.98)
+	var off: Vector2 = Vector2(0.0, 1.5)
+	btn_fire.draw_arc(c + off, 21.0, 0.0, TAU, 28, sh, 4.4, true)
+	btn_fire.draw_arc(c, 21.0, 0.0, TAU, 28, ic, 2.6, true)
+	btn_fire.draw_circle(c + off, 6.2, sh)
+	btn_fire.draw_circle(c, 5.2, ic)
+	var dirs: Array[Vector2] = [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]
+	for d: Vector2 in dirs:
+		btn_fire.draw_line(c + d * 11.5 + off, c + d * 29.0 + off, sh, 4.6)
+		btn_fire.draw_line(c + d * 11.5, c + d * 29.0, ic, 2.8)
+	# Diagonal subtle corner ticks for modern shooter look
+	var diags: Array[Vector2] = [
+		Vector2(-1.0, -1.0).normalized(),
+		Vector2(1.0, -1.0).normalized(),
+		Vector2(-1.0, 1.0).normalized(),
+		Vector2(1.0, 1.0).normalized(),
+	]
+	for dg: Vector2 in diags:
+		btn_fire.draw_line(c + dg * 31.0, c + dg * 36.5, Color(1.0, 0.92, 0.80, 0.72), 2.0)
 
 
 func _draw_sniper_scope() -> void:
@@ -1472,23 +1836,76 @@ func _refresh_settings_ui() -> void:
 
 
 func _on_weapon_changed(weapon_id: int, weapon_data: Dictionary) -> void:
-	weapon_name_label.text = weapon_data["name"]
-	weapon_name_label.add_theme_color_override("font_color", weapon_data["accent"])
+	_apply_weapon_hud_selection(weapon_id, weapon_data, true)
+
+
+func _set_switch_flip_phase(val: float) -> void:
+	if _icon_switch != null:
+		_icon_switch.flip_phase = val
+		_icon_switch.queue_redraw()
+
+
+func _apply_weapon_hud_selection(weapon_id: int, weapon_data: Dictionary, animate_fx: bool) -> void:
+	var accent: Color = weapon_data["accent"] as Color
+	weapon_name_label.text = String(weapon_data["name"])
+	weapon_name_label.add_theme_color_override("font_color", accent)
 	crosshair.weapon_id = weapon_id
-	for wid in weapon_quick_btns.keys():
-		var qb: Button = weapon_quick_btns[wid]
-		_apply_btn_style(qb, _sb_tab_on if wid == weapon_id else _sb_tab_off)
+	crosshair.queue_redraw()
+
+	if _slot_tween != null and _slot_tween.is_valid():
+		_slot_tween.kill()
+	if animate_fx:
+		_slot_tween = create_tween()
+		_slot_tween.set_parallel(true)
+
+	for wid_var: Variant in weapon_quick_btns.keys():
+		var wid: int = int(wid_var)
+		var qb: Button = weapon_quick_btns[wid] as Button
+		var is_sel: bool = (wid == weapon_id)
+		var active_sb: StyleBoxFlat = _sb_weapon_on.get(wid, _sb_tab_on) as StyleBoxFlat
+		_apply_btn_style(qb, active_sb if is_sel else _sb_tab_off)
+		qb.pivot_offset = qb.size * 0.5
+		if is_sel:
+			qb.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
+			if animate_fx:
+				qb.scale = Vector2(1.14, 1.14)
+				_slot_tween.tween_property(qb, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			else:
+				qb.scale = Vector2.ONE
+		else:
+			qb.add_theme_color_override("font_color", Color(0.76, 0.82, 0.90))
+			qb.scale = Vector2.ONE
+
+	if _icon_switch != null:
+		_icon_switch.accent_color = accent
+		if _switch_tween != null and _switch_tween.is_valid():
+			_switch_tween.kill()
+		if animate_fx:
+			_icon_switch.flip_phase = 0.0
+			_switch_tween = create_tween()
+			_switch_tween.tween_method(_set_switch_flip_phase, 0.0, 1.0, 0.20)
+		else:
+			_icon_switch.flip_phase = 0.0
+			_icon_switch.queue_redraw()
 
 
 func _on_grenade_changed(active_type: int, frag_count: int, smoke_count: int) -> void:
 	frag_btn.text = "F:%d" % frag_count
 	smoke_btn.text = "S:%d" % smoke_count
-	if active_type == WeaponData.GrenadeType.FRAG:
-		_style_tactical_btn(frag_btn, Color(0.76, 0.30, 0.14, 0.96), Color(1.0, 0.84, 0.32, 0.98), 6)
-		_style_tactical_btn(smoke_btn, Color(0.14, 0.20, 0.26, 0.80), Color(0.58, 0.78, 0.92, 0.45), 6)
+	var is_frag: bool = (active_type == WeaponData.GrenadeType.FRAG)
+	if is_frag:
+		_style_tactical_btn(frag_btn, Color(0.76, 0.30, 0.14, 0.96), Color(1.0, 0.84, 0.32, 0.98), 8)
+		_style_tactical_btn(smoke_btn, Color(0.14, 0.20, 0.26, 0.80), Color(0.58, 0.78, 0.92, 0.45), 8)
 	else:
-		_style_tactical_btn(frag_btn, Color(0.24, 0.14, 0.12, 0.80), Color(0.88, 0.48, 0.28, 0.45), 6)
-		_style_tactical_btn(smoke_btn, Color(0.22, 0.50, 0.70, 0.96), Color(1.0, 0.88, 0.40, 0.98), 6)
+		_style_tactical_btn(frag_btn, Color(0.24, 0.14, 0.12, 0.80), Color(0.88, 0.48, 0.28, 0.45), 8)
+		_style_tactical_btn(smoke_btn, Color(0.22, 0.50, 0.70, 0.96), Color(1.0, 0.88, 0.40, 0.98), 8)
+
+	if btn_grenade != null and _sb_grn_frag != null and _sb_grn_smoke != null:
+		_apply_btn_style(btn_grenade, _sb_grn_frag if is_frag else _sb_grn_smoke)
+	if _icon_grenade != null:
+		_icon_grenade.accent_color = Color(1.0, 0.64, 0.22, 0.98) if is_frag else Color(0.54, 0.88, 1.0, 0.98)
+		_icon_grenade.badge_count = frag_count if is_frag else smoke_count
+		_icon_grenade.queue_redraw()
 
 
 func _on_ammo_changed(current: int, reserve: int, _max_ammo: int, is_reloading: bool) -> void:
@@ -1499,6 +1916,9 @@ func _on_ammo_changed(current: int, reserve: int, _max_ammo: int, is_reloading: 
 		ammo_label.text = "%d / %d" % [current, reserve]
 		var col: Color = Color(1.0, 0.36, 0.28) if current <= 2 else Color(0.96, 0.98, 1.0)
 		ammo_label.add_theme_color_override("font_color", col)
+	if _icon_reload != null:
+		_icon_reload.is_active = is_reloading
+		_icon_reload.queue_redraw()
 
 
 func _on_reload_progress(progress: float) -> void:
@@ -1514,10 +1934,16 @@ func _on_ads_changed(is_aiming: bool, has_scope: bool) -> void:
 		scope_overlay.queue_redraw()
 	crosshair.visible = not show_scope
 	_apply_btn_style(btn_aim, _sb_aim_on if is_aiming else _sb_aim_off)
+	if _icon_aim != null:
+		_icon_aim.is_active = is_aiming
+		_icon_aim.queue_redraw()
 
 
 func _on_crouch_changed(is_crouching: bool) -> void:
 	_apply_btn_style(btn_crouch, _sb_crh_on if is_crouching else _sb_crh_off)
+	if _icon_crouch != null:
+		_icon_crouch.is_active = is_crouching
+		_icon_crouch.queue_redraw()
 
 
 func _on_spread_changed(spread: float) -> void:

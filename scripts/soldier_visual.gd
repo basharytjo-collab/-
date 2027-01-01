@@ -19,6 +19,8 @@ const MOVE_ANIM_THRESHOLD: float = 0.1
 const RUN_ENTER_THRESHOLD: float = 0.7
 const RUN_EXIT_THRESHOLD: float = 0.62
 const GRENADE_ANIM_SPEED: float = 1.8
+const GRENADE_FALLBACK_LENGTH: float = 3.2
+const GRENADE_RELEASE_FRAC: float = 0.54
 const GRENADE_HIDE_WEAPON_TIME: float = 2.2
 
 var character_model: Node3D
@@ -49,12 +51,14 @@ var _fire_anim_timer: float = 0.0
 var _jump_anim_active: bool = false
 var _reload_anim_active: bool = false
 var _grenade_anim_active: bool = false
+var _grenade_released: bool = false
 var _reload_speed_scale: float = 1.0
 var _is_running_anim: bool = false
 
 var _flash_timer: float = 0.0
 var _recoil_kick: float = 0.0
 var _is_aiming: bool = false
+var _is_crouching: bool = false
 var _is_reloading: bool = false
 var _reload_progress: float = 0.0
 var _switch_progress: float = 0.0
@@ -375,11 +379,65 @@ func get_muzzle_world_position() -> Vector3:
 	return global_position + Vector3(0.2, 1.32, -0.8)
 
 
-func trigger_fire_anim() -> void:
-	if _reload_anim_active or not has_animation("fire"):
+func get_right_hand_world_position() -> Vector3:
+	if skeleton != null and _right_hand_bone >= 0 and is_inside_tree():
+		var rh_global: Transform3D = skeleton.global_transform * skeleton.get_bone_global_pose(_right_hand_bone)
+		return rh_global.origin
+	return global_position + Vector3(0.22, 1.36, -0.25)
+
+
+func get_grenade_anim_length() -> float:
+	if _loaded_anims.has("grenade"):
+		var ga: Animation = _loaded_anims["grenade"] as Animation
+		if ga != null and ga.length > 0.1:
+			return ga.length
+	return GRENADE_FALLBACK_LENGTH
+
+
+func get_grenade_anim_duration() -> float:
+	return get_grenade_anim_length() / maxf(GRENADE_ANIM_SPEED, 0.1)
+
+
+func get_grenade_release_time() -> float:
+	return get_grenade_anim_duration() * GRENADE_RELEASE_FRAC
+
+
+func get_grenade_progress() -> float:
+	if not _grenade_anim_active or anim_player == null or _current_anim != "grenade":
+		return 0.0
+	return clampf(anim_player.current_animation_position / maxf(get_grenade_anim_length(), 0.1), 0.0, 1.0)
+
+
+func is_grenade_anim_active() -> bool:
+	return _grenade_anim_active
+
+
+func set_grenade_released(released: bool) -> void:
+	_grenade_released = released
+
+
+func reset_weapon_action_fx() -> void:
+	_flash_timer = 0.0
+	_fire_anim_timer = 0.0
+	if _one_shot_anim == "fire":
+		_one_shot_anim = ""
+	if muzzle_flash != null:
+		muzzle_flash.visible = false
+	if muzzle_light != null:
+		muzzle_light.light_energy = 0.0
+
+
+func trigger_fire_anim(crouching: bool = false) -> void:
+	if _reload_anim_active or _grenade_anim_active:
 		return
-	if _grenade_anim_active:
-		cancel_grenade_anim()
+	if crouching or _is_crouching:
+		# Keep crouched posture active; muzzle flash & weapon recoil convey firing
+		_fire_anim_timer = 0.0
+		if _one_shot_anim == "fire":
+			_one_shot_anim = ""
+		return
+	if not has_animation("fire"):
+		return
 	var fire_anim: Animation = _loaded_anims["fire"] as Animation
 	_fire_anim_timer = maxf(fire_anim.length, 0.24)
 	_one_shot_anim = "fire"
@@ -392,10 +450,8 @@ func trigger_fire_anim() -> void:
 
 
 func trigger_reload_anim(duration: float = 1.35) -> void:
-	if not has_animation("reload"):
+	if not has_animation("reload") or _grenade_anim_active:
 		return
-	if _grenade_anim_active:
-		cancel_grenade_anim()
 	var rel_anim: Animation = _loaded_anims["reload"] as Animation
 	_reload_speed_scale = clampf(rel_anim.length / maxf(duration, 0.25), 0.75, 3.0)
 	_reload_anim_active = true
@@ -427,6 +483,7 @@ func trigger_grenade_anim() -> void:
 	if not has_animation("grenade"):
 		return
 	_grenade_anim_active = true
+	_grenade_released = false
 	_fire_anim_timer = 0.0
 	_jump_anim_active = false
 	_reload_anim_active = false
@@ -440,6 +497,7 @@ func trigger_grenade_anim() -> void:
 
 
 func cancel_grenade_anim() -> void:
+	_grenade_released = false
 	if not _grenade_anim_active:
 		return
 	_grenade_anim_active = false
@@ -475,6 +533,7 @@ func _on_animation_finished(anim_name: StringName) -> void:
 		_jump_anim_active = false
 	if finished == "grenade":
 		_grenade_anim_active = false
+		_grenade_released = false
 
 
 func _process(delta: float) -> void:
@@ -493,14 +552,15 @@ func _update_hand_attachments() -> void:
 	if weapon_mount == null or held_grenade_root == null or not is_inside_tree():
 		return
 
-	var show_grenade: bool = _grenade_charge > 0.01 or _grenade_throw_anim > 0.01
-	var hide_weapon: bool = show_grenade or _is_grenade_weapon_hidden()
+	var throwing_held: bool = _grenade_throw_anim > 0.001 and not _grenade_released and _grenade_throw_anim < GRENADE_RELEASE_FRAC
+	var show_grenade: bool = (_grenade_charge > 0.01) or throwing_held
+	var hide_weapon: bool = (_grenade_charge > 0.01) or _is_grenade_weapon_hidden() or throwing_held
 	held_grenade_root.visible = show_grenade
 	if _held_frag != null:
 		_held_frag.visible = (_active_grenade_type == WeaponData.GrenadeType.FRAG)
 	if _held_smoke != null:
 		_held_smoke.visible = (_active_grenade_type == WeaponData.GrenadeType.SMOKE)
-	weapon_mount.visible = (not hide_weapon) or (_grenade_throw_anim > 0.68 and not _is_grenade_weapon_hidden())
+	weapon_mount.visible = not hide_weapon
 
 	if skeleton == null or _right_hand_bone < 0:
 		return
@@ -511,8 +571,7 @@ func _update_hand_attachments() -> void:
 
 	if show_grenade:
 		var char_fwd_g: Vector3 = -global_transform.basis.z.normalized()
-		var throw_lift: float = sin(_grenade_throw_anim * PI) * 0.14 if _grenade_throw_anim > 0.01 else _grenade_charge * 0.08
-		held_grenade_root.global_position = rh_pos + Vector3(0.0, throw_lift, 0.0) + char_fwd_g * 0.04
+		held_grenade_root.global_position = rh_pos + char_fwd_g * 0.03 + Vector3(0.0, 0.015, 0.0)
 		return
 
 	var use_two_hand: bool = (
@@ -535,12 +594,16 @@ func _update_hand_attachments() -> void:
 			var barrel_dir: Vector3 = delta_hands / hand_dist
 			var safe_up: Vector3 = up_ref if absf(barrel_dir.dot(up_ref)) < 0.96 else char_fwd
 			var mount_basis: Basis = Basis.looking_at(barrel_dir, safe_up)
-			# Place weapon grip slightly inside the right palm; kick backward (+Z) on recoil
-			var grip_pos: Vector3 = rh_pos + barrel_dir * 0.06 + mount_basis.y * 0.045 + mount_basis.z * (_recoil_kick * 0.045)
+			# Place weapon grip slightly inside the right palm; kick backward (+Z) and tilt up slightly on recoil
+			var grip_pos: Vector3 = rh_pos + barrel_dir * 0.06 + mount_basis.y * 0.045 + mount_basis.z * (_recoil_kick * 0.05)
+			if _recoil_kick > 0.01:
+				var recoil_pitch: float = _recoil_kick * (0.09 if _is_crouching else 0.04)
+				mount_basis = mount_basis.rotated(mount_basis.x, recoil_pitch)
 			if _switch_progress > 0.001:
-				var dip: float = sin(_switch_progress * PI)
-				grip_pos.y -= dip * 0.22
-				mount_basis = mount_basis.rotated(mount_basis.x, -dip * 0.72)
+				var raise_t: float = 1.0 - clampf(_switch_progress, 0.0, 1.0)
+				var ease_raise: float = raise_t * raise_t
+				grip_pos.y -= ease_raise * 0.24
+				mount_basis = mount_basis.rotated(mount_basis.x, -ease_raise * 0.78)
 			target_global = Transform3D(mount_basis, grip_pos)
 			_cached_rh_offset = rh_global.affine_inverse() * target_global
 			_has_cached_rh_offset = true
@@ -559,11 +622,15 @@ func _fallback_weapon_transform(rh_global: Transform3D, char_fwd: Vector3) -> Tr
 	var aim_dir: Vector3 = (char_fwd + Vector3(0.0, sin(_aim_pitch) * 0.65, 0.0)).normalized()
 	var safe_up: Vector3 = Vector3.UP if absf(aim_dir.dot(Vector3.UP)) < 0.96 else Vector3.BACK
 	var mount_basis: Basis = Basis.looking_at(aim_dir, safe_up)
-	var pos: Vector3 = rh_global.origin + mount_basis.y * 0.04 + aim_dir * (0.04 - _recoil_kick * 0.04)
+	var pos: Vector3 = rh_global.origin + mount_basis.y * 0.04 + aim_dir * (0.04 - _recoil_kick * 0.045)
+	if _recoil_kick > 0.01:
+		var recoil_pitch: float = _recoil_kick * (0.09 if _is_crouching else 0.04)
+		mount_basis = mount_basis.rotated(mount_basis.x, recoil_pitch)
 	if _switch_progress > 0.001:
-		var dip: float = sin(_switch_progress * PI)
-		pos.y -= dip * 0.22
-		mount_basis = mount_basis.rotated(mount_basis.x, -dip * 0.72)
+		var raise_t: float = 1.0 - clampf(_switch_progress, 0.0, 1.0)
+		var ease_raise: float = raise_t * raise_t
+		pos.y -= ease_raise * 0.24
+		mount_basis = mount_basis.rotated(mount_basis.x, -ease_raise * 0.78)
 	return Transform3D(mount_basis, pos)
 
 
@@ -585,6 +652,7 @@ func animate(
 	is_running: bool = false
 ) -> void:
 	_is_aiming = is_aiming
+	_is_crouching = is_crouching
 	_aim_pitch = clampf(aim_pitch, -0.92, 0.85)
 	_recoil_kick = recoil_kick
 	_reload_progress = reload_progress
@@ -597,6 +665,12 @@ func animate(
 	if _fire_anim_timer > 0.0:
 		_fire_anim_timer = maxf(_fire_anim_timer - delta, 0.0)
 		if _fire_anim_timer <= 0.0 and _one_shot_anim == "fire":
+			_one_shot_anim = ""
+
+	if is_crouching:
+		# Never let standing fire pose pop a crouched character upright
+		_fire_anim_timer = 0.0
+		if _one_shot_anim == "fire":
 			_one_shot_anim = ""
 
 	if not _is_reloading and _reload_anim_active:
@@ -621,8 +695,8 @@ func animate(
 	# 1. reload (one-shot)
 	# 2. grenade toss (one-shot)
 	# 3. jump (one-shot)
-	# 4. fire (one-shot)
-	# 5. crouch_walk / crouch_idle (loop)
+	# 4. crouch_walk / crouch_idle (loop; stays active while crouched firing)
+	# 5. fire (standing one-shot)
 	# 6. run / walk / idle (loop)
 	if _is_reloading and has_animation("reload"):
 		_reload_anim_active = true
@@ -648,17 +722,17 @@ func animate(
 	if _jump_anim_active and has_animation("jump"):
 		return
 
-	if _fire_anim_timer > 0.0 and has_animation("fire"):
-		return
-
 	if is_crouching:
 		if is_moving and has_animation("crouch_walk"):
 			var c_speed: float = clampf(0.75 + speed_ratio * 0.95, 0.75, 1.30)
-			_play_anim("crouch_walk", 0.18, c_speed)
+			_play_anim("crouch_walk", 0.16, c_speed)
 			return
 		if has_animation("crouch_idle"):
-			_play_anim("crouch_idle", 0.18, 1.0)
+			_play_anim("crouch_idle", 0.16, 1.0)
 			return
+
+	if _fire_anim_timer > 0.0 and has_animation("fire"):
+		return
 
 	if is_moving:
 		if _is_running_anim and has_animation("run"):
