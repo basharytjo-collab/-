@@ -114,6 +114,8 @@ func _reset_inventory() -> void:
 	grenade_counts[WeaponData.GrenadeType.SMOKE] = 3
 	is_reloading = false
 	_reload_timer = 0.0
+	if soldier != null:
+		soldier.cancel_reload_anim()
 	_switch_timer = 0.0
 	_pending_weapon_id = -1
 	_grenade_aiming = false
@@ -241,6 +243,8 @@ func trigger_jump() -> void:
 			crouch_changed.emit(false)
 		velocity.y = JUMP_VELOCITY
 		SoundFX.play_jump()
+		if soldier != null:
+			soldier.trigger_jump_anim()
 
 
 func trigger_reload() -> void:
@@ -257,6 +261,8 @@ func trigger_reload() -> void:
 	_reload_duration = float(wd["reload_time"])
 	_reload_timer = _reload_duration
 	SoundFX.play_reload(current_weapon_id)
+	if soldier != null:
+		soldier.trigger_reload_anim(_reload_duration)
 	ammo_changed.emit(cur_mag, int(_reserve_ammo[current_weapon_id]), max_mag, true)
 
 
@@ -267,6 +273,8 @@ func equip_weapon(weapon_id: int) -> void:
 		return
 	is_reloading = false
 	_reload_timer = 0.0
+	if soldier != null:
+		soldier.cancel_reload_anim()
 	reload_progress_changed.emit(0.0)
 	_grenade_aiming = false
 	_grenade_charge = 0.0
@@ -351,6 +359,8 @@ func interact_with_table() -> void:
 		_reserve_ammo[wid] = int(wd["reserve_max"])
 		if wid == current_weapon_id:
 			is_reloading = false
+			if soldier != null:
+				soldier.cancel_reload_anim()
 			reload_progress_changed.emit(0.0)
 			_emit_weapon_and_ammo()
 			GameManager.notify("Ammo Refilled: %s" % wd["name"], wd["accent"])
@@ -646,6 +656,7 @@ func _try_fire() -> void:
 	add_camera_shake(float(wd["shake"]))
 
 	SoundFX.play_weapon_shot(current_weapon_id)
+	soldier.trigger_fire_anim()
 	soldier.trigger_muzzle_flash(clampf(float(wd["recoil_kick"]), 0.7, 1.5))
 	GameManager.register_shot()
 	ammo_changed.emit(cur_mag, int(_reserve_ammo.get(current_weapon_id, 0)), int(wd["mag_size"]), false)

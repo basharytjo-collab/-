@@ -9,6 +9,7 @@ var root: Control
 var joystick: AnalogJoystick
 var crosshair: Crosshair
 var scope_overlay: Control
+var stats_box: PanelContainer
 var score_label: Label
 var stats_label: Label
 var timer_label: Label
@@ -238,6 +239,23 @@ func _register_default_layout() -> void:
 	var vp := get_viewport().get_visible_rect().size
 	if vp.x < 100 or vp.y < 100:
 		vp = Vector2(1280, 720)
+	var set_sz := Vector2(72, 46)
+	var mode_sz := Vector2(154, 46)
+	if btn_settings != null:
+		set_sz = btn_settings.size.max(btn_settings.get_combined_minimum_size())
+	if mode_btn != null:
+		mode_sz = mode_btn.size.max(mode_btn.get_combined_minimum_size())
+	var stats_right := 210.0
+	if stats_box != null:
+		var ssz := stats_box.size.max(stats_box.get_combined_minimum_size())
+		stats_right = stats_box.position.x + ssz.x
+	var set_x := maxf(vp.x - set_sz.x - 18.0, stats_right + 12.0)
+	var set_y := 16.0
+	var mode_x := set_x - mode_sz.x - 12.0
+	var mode_y := 16.0
+	if mode_x < stats_right + 12.0:
+		mode_x = maxf(vp.x - mode_sz.x - 18.0, 4.0)
+		mode_y = set_y + set_sz.y + 10.0
 	# Well-spaced non-overlapping default mobile controls layout
 	_default_layout = {
 		"joystick": {"pos": Vector2(36, vp.y - 236), "scale": 1.0, "opacity": 0.95},
@@ -249,8 +267,8 @@ func _register_default_layout() -> void:
 		"grenade": {"pos": Vector2(vp.x - 336, vp.y - 208), "scale": 1.0, "opacity": 0.92},
 		"switch": {"pos": Vector2(vp.x - 238, vp.y - 304), "scale": 1.0, "opacity": 0.92},
 		"use": {"pos": Vector2(vp.x * 0.5 - 64, vp.y - 196), "scale": 1.0, "opacity": 0.98},
-		"mode": {"pos": Vector2(vp.x - 256, 16), "scale": 1.0, "opacity": 0.94},
-		"set": {"pos": Vector2(vp.x - 90, 16), "scale": 1.0, "opacity": 0.94},
+		"mode": {"pos": Vector2(mode_x, mode_y), "scale": 1.0, "opacity": 0.94},
+		"set": {"pos": Vector2(set_x, set_y), "scale": 1.0, "opacity": 0.94},
 	}
 
 
@@ -272,6 +290,9 @@ func _apply_hud_layout(layout: Dictionary) -> void:
 	var vp := get_viewport().get_visible_rect().size
 	if vp.x < 100 or vp.y < 100:
 		vp = Vector2(1280, 720)
+	var stats_rect := Rect2(Vector2(18, 14), Vector2(200, 60))
+	if stats_box != null:
+		stats_rect = Rect2(stats_box.position, stats_box.size.max(stats_box.get_combined_minimum_size())).grow(8.0)
 	for ctrl_id in _custom_controls.keys():
 		var ctrl: Control = _custom_controls[ctrl_id]
 		var entry := _get_effective_entry(ctrl_id, layout)
@@ -279,9 +300,15 @@ func _apply_hud_layout(layout: Dictionary) -> void:
 		var op: float = float(entry["opacity"])
 		var pos: Vector2 = entry["pos"]
 		ctrl.scale = Vector2(sc, sc)
-		var eff_size := ctrl.size * sc
+		var eff_size := ctrl.size.max(ctrl.get_combined_minimum_size()) * sc
 		pos.x = clampf(pos.x, 4.0, maxf(vp.x - eff_size.x - 4.0, 4.0))
 		pos.y = clampf(pos.y, 4.0, maxf(vp.y - eff_size.y - 4.0, 4.0))
+		if not _customizer_active and ctrl_id in ["set", "mode"]:
+			var ctrl_rect := Rect2(pos, eff_size)
+			if ctrl_rect.intersects(stats_rect):
+				var def_pos: Vector2 = (_default_layout.get(ctrl_id, {}) as Dictionary).get("pos", pos)
+				pos.x = clampf(def_pos.x, stats_rect.end.x + 8.0, maxf(vp.x - eff_size.x - 4.0, 4.0))
+				pos.y = clampf(def_pos.y, 4.0, maxf(vp.y - eff_size.y - 4.0, 4.0))
 		ctrl.position = pos
 		ctrl.modulate.a = op
 
@@ -430,6 +457,7 @@ func _is_inside_control(ctrl: Control, pos: Vector2, pad: float = 0.0) -> bool:
 func _build_ui() -> void:
 	root = Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.layout_direction = Control.LAYOUT_DIRECTION_LTR
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
 
@@ -442,7 +470,8 @@ func _build_ui() -> void:
 	root.add_child(scope_overlay)
 
 	# --- TOP LEFT STATS CARD ---
-	var stats_box := PanelContainer.new()
+	stats_box = PanelContainer.new()
+	stats_box.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	stats_box.position = Vector2(18, 14)
 	var sb := _make_style(Color(0.06, 0.09, 0.13, 0.68), Color(0.96, 0.76, 0.24, 0.72), 0, 8)
 	sb.border_width_left = 4
@@ -487,7 +516,9 @@ func _build_ui() -> void:
 
 	# --- TOP RIGHT CUSTOMIZABLE BUTTONS (MODE & SET) ---
 	mode_btn = Button.new()
+	mode_btn.custom_minimum_size = Vector2(154, 46)
 	mode_btn.size = Vector2(154, 46)
+	mode_btn.position = Vector2(1024, 16)
 	mode_btn.add_theme_font_size_override("font_size", 14)
 	_style_tactical_btn(mode_btn, Color(0.09, 0.13, 0.18, 0.78), Color(0.95, 0.75, 0.25, 0.72), 10)
 	mode_btn.pressed.connect(_on_mode_btn_pressed)
@@ -496,7 +527,9 @@ func _build_ui() -> void:
 
 	btn_settings = Button.new()
 	btn_settings.text = "SET"
+	btn_settings.custom_minimum_size = Vector2(72, 46)
 	btn_settings.size = Vector2(72, 46)
+	btn_settings.position = Vector2(1190, 16)
 	btn_settings.add_theme_font_size_override("font_size", 15)
 	_style_tactical_btn(btn_settings, Color(0.09, 0.13, 0.18, 0.78), Color(0.75, 0.84, 0.94, 0.65), 10)
 	btn_settings.pressed.connect(func():
@@ -1403,6 +1436,7 @@ func _refresh_mode_button() -> void:
 		GameManager.GameMode.MOVING_ONLY:
 			mode_btn.text = "MODE: MOVING"
 	timer_label.visible = (GameManager.mode == GameManager.GameMode.DRILL_60)
+	call_deferred("_on_viewport_resized")
 
 
 func _refresh_stats() -> void:

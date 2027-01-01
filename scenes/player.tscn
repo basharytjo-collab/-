@@ -1,7 +1,8 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://scripts/player.gd" id="1_player"]
 [ext_resource type="Script" path="res://scripts/soldier_visual.gd" id="2_soldier"]
+[ext_resource type="PackedScene" path="res://assets/Rifle Idle.fbx" id="3_character"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_player"]
 radius = 0.38
@@ -18,6 +19,9 @@ shape = SubResource("CapsuleShape3D_player")
 
 [node name="SoldierVisual" type="Node3D" parent="."]
 script = ExtResource("2_soldier")
+
+[node name="CharacterModel" parent="SoldierVisual" instance=ExtResource("3_character")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0, 0)
 
 [node name="CameraPivot" type="Node3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.54, 0)
