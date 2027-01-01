@@ -1,0 +1,17 @@
+# Godot 4+ specific ignores
+.godot/
+.nomedia
+
+# Exported builds and signing keys
+*.apk
+*.aab
+*.ipa
+*.pck
+*.keystore
+export_presets.cfg
+
+# Temporary files
+*.tmp
+*.swp
+.DS_Store
+Thumbs.db
