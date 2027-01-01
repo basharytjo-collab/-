@@ -89,4 +89,4 @@ assets/textures/            # خامات خفيفة للأهداف والأرض�
 
 ## English Summary
 
-**Tactical Range 3D** is a pure **Godot Engine 4** (`4.3+`, `GL Compatibility`) 3D third-person soldier training ground built specifically for mobile phones with multi-touch analog joystick controls, drag-to-aim camera, drag-capable fire button, ADS zoom, crouch/jump, procedural articulated 3D soldier, procedural audio, static bullseye/silhouette targets (15m/25m/40m), moving rail targets, and orbiting aerial drone targets. Open `project.godot` directly in Godot 4 on Android or desktop and hit Play.
+**Tactical Range 3D** is a pure **Godot Engine 4** (`4.8+`, `GL Compatibility`) 3D third-person soldier training ground built specifically for mobile phones with multi-touch analog joystick controls, drag-to-aim camera, drag-capable fire button, ADS zoom, crouch/jump, procedural articulated 3D soldier, procedural audio, static bullseye/silhouette targets (15m/25m/40m), moving rail targets, and orbiting aerial drone targets. Open `project.godot` directly in Godot 4 on Android or desktop and hit Play.

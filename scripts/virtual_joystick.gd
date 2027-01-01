@@ -1,5 +1,5 @@
 extends Control
-class_name VirtualJoystick
+class_name AnalogJoystick
 
 signal value_changed(vec: Vector2)
 

@@ -5,7 +5,7 @@ class_name MobileHUD
 
 var player: PlayerController
 
-var joystick: VirtualJoystick
+var joystick: AnalogJoystick
 var crosshair: Crosshair
 var score_label: Label
 var stats_label: Label
@@ -302,7 +302,7 @@ func _build_ui() -> void:
 	ammo_box.add_child(ammo_label)
 
 	# --- BOTTOM LEFT VIRTUAL ANALOG JOYSTICK ---
-	joystick = VirtualJoystick.new()
+	joystick = AnalogJoystick.new()
 	joystick.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	joystick.offset_left = 34
 	joystick.offset_bottom = -28
