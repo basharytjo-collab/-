@@ -39,10 +39,10 @@ var btn_settings: Button
 var _custom_controls: Dictionary = {}
 var _default_layout: Dictionary = {}
 var _editing_layout: Dictionary = {}
-var _customizer_active := false
-var _selected_ctrl_id := "fire"
-var _dragging_ctrl_id := ""
-var _drag_offset := Vector2.ZERO
+var _customizer_active: bool = false
+var _selected_ctrl_id: String = "fire"
+var _dragging_ctrl_id: String = ""
+var _drag_offset: Vector2 = Vector2.ZERO
 
 # Customizer UI
 var customizer_overlay: Control
@@ -84,15 +84,15 @@ var _sb_tab_off: StyleBoxFlat
 var _sb_tab_on: StyleBoxFlat
 
 # Touch tracking
-var _look_finger_id := -1
-var _fire_finger_id := -1
-var _grenade_finger_id := -1
-var _fire_btn_pressed := false
-var _grenade_btn_pressed := false
-var _popup_timer := 0.0
-var _toast_timer := 0.0
+var _look_finger_id: int = -1
+var _fire_finger_id: int = -1
+var _grenade_finger_id: int = -1
+var _fire_btn_pressed: bool = false
+var _grenade_btn_pressed: bool = false
+var _popup_timer: float = 0.0
+var _toast_timer: float = 0.0
 
-const CONTROL_LABELS := {
+const CONTROL_LABELS: Dictionary = {
 	"joystick": "JOYSTICK",
 	"fire": "FIRE",
 	"aim": "AIM (ADS)",
@@ -116,7 +116,7 @@ func _ready() -> void:
 	if not player_path.is_empty():
 		player = get_node_or_null(player_path) as PlayerController
 	if player == null:
-		var found := get_tree().get_first_node_in_group("player")
+		var found: Node = get_tree().get_first_node_in_group("player")
 		if found is PlayerController:
 			player = found
 
@@ -159,7 +159,7 @@ func _init_cached_styles() -> void:
 
 
 func _make_style(bg: Color, border: Color, border_w: int = 2, radius: int = 28) -> StyleBoxFlat:
-	var n := StyleBoxFlat.new()
+	var n: StyleBoxFlat = StyleBoxFlat.new()
 	n.bg_color = bg
 	n.border_color = border
 	n.set_border_width_all(border_w)
@@ -168,13 +168,13 @@ func _make_style(bg: Color, border: Color, border_w: int = 2, radius: int = 28) 
 
 
 func _style_tactical_btn(btn: Button, bg: Color, border: Color, radius: int = 28) -> void:
-	var n := _make_style(bg, border, 2, radius)
+	var n: StyleBoxFlat = _make_style(bg, border, 2, radius)
 	btn.add_theme_stylebox_override("normal", n)
-	var p := n.duplicate() as StyleBoxFlat
+	var p: StyleBoxFlat = n.duplicate() as StyleBoxFlat
 	p.bg_color = bg.lightened(0.18)
 	p.border_color = Color(1.0, 0.82, 0.25, 0.95)
 	btn.add_theme_stylebox_override("pressed", p)
-	var h := n.duplicate() as StyleBoxFlat
+	var h: StyleBoxFlat = n.duplicate() as StyleBoxFlat
 	h.bg_color = bg.lightened(0.08)
 	btn.add_theme_stylebox_override("hover", h)
 	btn.add_theme_color_override("font_color", Color(0.96, 0.98, 1.0))
@@ -183,7 +183,7 @@ func _style_tactical_btn(btn: Button, bg: Color, border: Color, radius: int = 28
 
 func _apply_btn_style(btn: Button, base: StyleBoxFlat) -> void:
 	btn.add_theme_stylebox_override("normal", base)
-	var p := base.duplicate() as StyleBoxFlat
+	var p: StyleBoxFlat = base.duplicate() as StyleBoxFlat
 	p.bg_color = base.bg_color.lightened(0.16)
 	btn.add_theme_stylebox_override("pressed", p)
 	btn.add_theme_stylebox_override("hover", p)
@@ -236,23 +236,23 @@ func _on_viewport_resized() -> void:
 
 
 func _register_default_layout() -> void:
-	var vp := get_viewport().get_visible_rect().size
+	var vp: Vector2 = get_viewport().get_visible_rect().size
 	if vp.x < 100 or vp.y < 100:
 		vp = Vector2(1280, 720)
-	var set_sz := Vector2(72, 46)
-	var mode_sz := Vector2(154, 46)
+	var set_sz: Vector2 = Vector2(72, 46)
+	var mode_sz: Vector2 = Vector2(154, 46)
 	if btn_settings != null:
 		set_sz = btn_settings.size.max(btn_settings.get_combined_minimum_size())
 	if mode_btn != null:
 		mode_sz = mode_btn.size.max(mode_btn.get_combined_minimum_size())
-	var stats_right := 210.0
+	var stats_right: float = 210.0
 	if stats_box != null:
-		var ssz := stats_box.size.max(stats_box.get_combined_minimum_size())
+		var ssz: Vector2 = stats_box.size.max(stats_box.get_combined_minimum_size())
 		stats_right = stats_box.position.x + ssz.x
-	var set_x := maxf(vp.x - set_sz.x - 18.0, stats_right + 12.0)
-	var set_y := 16.0
-	var mode_x := set_x - mode_sz.x - 12.0
-	var mode_y := 16.0
+	var set_x: float = maxf(vp.x - set_sz.x - 18.0, stats_right + 12.0)
+	var set_y: float = 16.0
+	var mode_x: float = set_x - mode_sz.x - 12.0
+	var mode_y: float = 16.0
 	if mode_x < stats_right + 12.0:
 		mode_x = maxf(vp.x - mode_sz.x - 18.0, 4.0)
 		mode_y = set_y + set_sz.y + 10.0
@@ -287,24 +287,24 @@ func _get_effective_entry(ctrl_id: String, layout: Dictionary) -> Dictionary:
 
 
 func _apply_hud_layout(layout: Dictionary) -> void:
-	var vp := get_viewport().get_visible_rect().size
+	var vp: Vector2 = get_viewport().get_visible_rect().size
 	if vp.x < 100 or vp.y < 100:
 		vp = Vector2(1280, 720)
-	var stats_rect := Rect2(Vector2(18, 14), Vector2(200, 60))
+	var stats_rect: Rect2 = Rect2(Vector2(18, 14), Vector2(200, 60))
 	if stats_box != null:
 		stats_rect = Rect2(stats_box.position, stats_box.size.max(stats_box.get_combined_minimum_size())).grow(8.0)
 	for ctrl_id in _custom_controls.keys():
 		var ctrl: Control = _custom_controls[ctrl_id]
-		var entry := _get_effective_entry(ctrl_id, layout)
+		var entry: Dictionary = _get_effective_entry(ctrl_id, layout)
 		var sc: float = float(entry["scale"])
 		var op: float = float(entry["opacity"])
 		var pos: Vector2 = entry["pos"]
 		ctrl.scale = Vector2(sc, sc)
-		var eff_size := ctrl.size.max(ctrl.get_combined_minimum_size()) * sc
+		var eff_size: Vector2 = ctrl.size.max(ctrl.get_combined_minimum_size()) * sc
 		pos.x = clampf(pos.x, 4.0, maxf(vp.x - eff_size.x - 4.0, 4.0))
 		pos.y = clampf(pos.y, 4.0, maxf(vp.y - eff_size.y - 4.0, 4.0))
 		if not _customizer_active and ctrl_id in ["set", "mode"]:
-			var ctrl_rect := Rect2(pos, eff_size)
+			var ctrl_rect: Rect2 = Rect2(pos, eff_size)
 			if ctrl_rect.intersects(stats_rect):
 				var def_pos: Vector2 = (_default_layout.get(ctrl_id, {}) as Dictionary).get("pos", pos)
 				pos.x = clampf(def_pos.x, stats_rect.end.x + 8.0, maxf(vp.x - eff_size.x - 4.0, 4.0))
@@ -357,8 +357,8 @@ func _input(event: InputEvent) -> void:
 				return
 
 			# Right side / free screen drag turns camera
-			var vp_size := get_viewport().get_visible_rect().size
-			var joy_right := joystick.position.x + joystick.size.x * joystick.scale.x + 12.0
+			var vp_size: Vector2 = get_viewport().get_visible_rect().size
+			var joy_right: float = joystick.position.x + joystick.size.x * joystick.scale.x + 12.0
 			if _look_finger_id == -1 and (event.position.x > maxf(vp_size.x * 0.28, joy_right)):
 				_look_finger_id = event.index
 		else:
@@ -386,10 +386,10 @@ func _input(event: InputEvent) -> void:
 
 
 func _handle_customizer_input(event: InputEvent) -> void:
-	var pos := Vector2.ZERO
-	var pressed := false
-	var is_press_ev := false
-	var is_drag_ev := false
+	var pos: Vector2 = Vector2.ZERO
+	var pressed: bool = false
+	var is_press_ev: bool = false
+	var is_drag_ev: bool = false
 
 	if event is InputEventScreenTouch:
 		pos = event.position
@@ -412,14 +412,14 @@ func _handle_customizer_input(event: InputEvent) -> void:
 		return
 
 	# Let top customizer toolbar handle its own clicks
-	var toolbar := customizer_overlay.get_node_or_null("Toolbar") as Control
+	var toolbar: Control = customizer_overlay.get_node_or_null("Toolbar") as Control
 	if is_press_ev and pressed and toolbar != null and toolbar.get_global_rect().has_point(pos):
 		return
 
 	if is_press_ev:
 		if pressed:
 			# Pick topmost matching control
-			var keys := _custom_controls.keys()
+			var keys: Array = _custom_controls.keys()
 			keys.reverse()
 			for cid in keys:
 				var ctrl: Control = _custom_controls[cid]
@@ -434,11 +434,11 @@ func _handle_customizer_input(event: InputEvent) -> void:
 			_dragging_ctrl_id = ""
 	elif is_drag_ev and _dragging_ctrl_id != "":
 		var ctrl: Control = _custom_controls[_dragging_ctrl_id]
-		var vp := get_viewport().get_visible_rect().size
-		var entry := _get_effective_entry(_dragging_ctrl_id, _editing_layout)
+		var vp: Vector2 = get_viewport().get_visible_rect().size
+		var entry: Dictionary = _get_effective_entry(_dragging_ctrl_id, _editing_layout)
 		var sc: float = float(entry["scale"])
-		var eff_size := ctrl.size * sc
-		var new_pos := pos - _drag_offset
+		var eff_size: Vector2 = ctrl.size * sc
+		var new_pos: Vector2 = pos - _drag_offset
 		new_pos.x = clampf(new_pos.x, 4.0, maxf(vp.x - eff_size.x - 4.0, 4.0))
 		new_pos.y = clampf(new_pos.y, 4.0, maxf(vp.y - eff_size.y - 4.0, 4.0))
 		entry["pos"] = new_pos
@@ -473,7 +473,7 @@ func _build_ui() -> void:
 	stats_box = PanelContainer.new()
 	stats_box.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	stats_box.position = Vector2(18, 14)
-	var sb := _make_style(Color(0.06, 0.09, 0.13, 0.68), Color(0.96, 0.76, 0.24, 0.72), 0, 8)
+	var sb: StyleBoxFlat = _make_style(Color(0.06, 0.09, 0.13, 0.68), Color(0.96, 0.76, 0.24, 0.72), 0, 8)
 	sb.border_width_left = 4
 	sb.content_margin_left = 12
 	sb.content_margin_right = 14
@@ -483,7 +483,7 @@ func _build_ui() -> void:
 	stats_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(stats_box)
 
-	var svb := VBoxContainer.new()
+	var svb: VBoxContainer = VBoxContainer.new()
 	svb.add_theme_constant_override("separation", 1)
 	stats_box.add_child(svb)
 
@@ -594,7 +594,7 @@ func _build_ui() -> void:
 	interact_banner.offset_right = 170
 	interact_banner.offset_top = -246
 	interact_banner.offset_bottom = -208
-	var ib_sb := _make_style(Color(0.06, 0.09, 0.14, 0.84), Color(1.0, 0.82, 0.24, 0.90), 2, 10)
+	var ib_sb: StyleBoxFlat = _make_style(Color(0.06, 0.09, 0.14, 0.84), Color(1.0, 0.82, 0.24, 0.90), 2, 10)
 	ib_sb.content_margin_left = 14
 	ib_sb.content_margin_right = 14
 	interact_banner.add_theme_stylebox_override("panel", ib_sb)
@@ -610,13 +610,13 @@ func _build_ui() -> void:
 	interact_banner.add_child(interact_label)
 
 	# --- BOTTOM CENTER WEAPON / AMMO / GRENADE STRIP ---
-	var bottom_bar := PanelContainer.new()
+	var bottom_bar: PanelContainer = PanelContainer.new()
 	bottom_bar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	bottom_bar.offset_left = -196
 	bottom_bar.offset_right = 196
 	bottom_bar.offset_top = -84
 	bottom_bar.offset_bottom = -12
-	var bb_sb := _make_style(Color(0.06, 0.09, 0.13, 0.76), Color(0.84, 0.88, 0.94, 0.34), 1, 12)
+	var bb_sb: StyleBoxFlat = _make_style(Color(0.06, 0.09, 0.13, 0.76), Color(0.84, 0.88, 0.94, 0.34), 1, 12)
 	bb_sb.content_margin_left = 12
 	bb_sb.content_margin_right = 12
 	bb_sb.content_margin_top = 6
@@ -624,11 +624,11 @@ func _build_ui() -> void:
 	bottom_bar.add_theme_stylebox_override("panel", bb_sb)
 	root.add_child(bottom_bar)
 
-	var bvb := VBoxContainer.new()
+	var bvb: VBoxContainer = VBoxContainer.new()
 	bvb.add_theme_constant_override("separation", 4)
 	bottom_bar.add_child(bvb)
 
-	var info_row := HBoxContainer.new()
+	var info_row: HBoxContainer = HBoxContainer.new()
 	info_row.add_theme_constant_override("separation", 10)
 	info_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	bvb.add_child(info_row)
@@ -645,14 +645,14 @@ func _build_ui() -> void:
 	ammo_label.add_theme_color_override("font_color", Color(0.96, 0.98, 1.0))
 	info_row.add_child(ammo_label)
 
-	var quick_row := HBoxContainer.new()
+	var quick_row: HBoxContainer = HBoxContainer.new()
 	quick_row.add_theme_constant_override("separation", 6)
 	quick_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	bvb.add_child(quick_row)
 
 	for wid in WeaponData.ORDER:
-		var wd := WeaponData.get_weapon(wid)
-		var qb := Button.new()
+		var wd: Dictionary = WeaponData.get_weapon(wid)
+		var qb: Button = Button.new()
 		qb.text = wd["short"]
 		qb.custom_minimum_size = Vector2(46, 26)
 		qb.add_theme_font_size_override("font_size", 12)
@@ -689,9 +689,9 @@ func _build_ui() -> void:
 	# --- CUSTOMIZABLE TOUCH CONTROLS ---
 	joystick = AnalogJoystick.new()
 	joystick.size = Vector2(200, 200)
-	joystick.value_changed.connect(func(vec: Vector2):
+	joystick.value_changed.connect(func(vec: Vector2) -> void:
 		if player != null:
-			player.set_move_input(vec)
+			player.set_move_input(vec, joystick.get_magnitude())
 	)
 	root.add_child(joystick)
 	_custom_controls["joystick"] = joystick
@@ -800,14 +800,14 @@ func _build_ui() -> void:
 
 
 func _draw_fire_button() -> void:
-	var c := btn_fire.size * 0.5
-	var r := 52.0
-	var bg := Color(0.92, 0.34, 0.18, 0.90) if _fire_btn_pressed else Color(0.84, 0.24, 0.16, 0.66)
-	var border := Color(1.0, 0.88, 0.38, 0.98) if _fire_btn_pressed else Color(1.0, 0.82, 0.62, 0.85)
+	var c: Vector2 = btn_fire.size * 0.5
+	var r: float = 52.0
+	var bg: Color = Color(0.92, 0.34, 0.18, 0.90) if _fire_btn_pressed else Color(0.84, 0.24, 0.16, 0.66)
+	var border: Color = Color(1.0, 0.88, 0.38, 0.98) if _fire_btn_pressed else Color(1.0, 0.82, 0.62, 0.85)
 	btn_fire.draw_circle(c, r + 4.0, Color(0, 0, 0, 0.36))
 	btn_fire.draw_circle(c, r, bg)
 	btn_fire.draw_arc(c, r, 0.0, TAU, 40, border, 3.5, true)
-	var ic := Color(1, 1, 1, 0.96)
+	var ic: Color = Color(1, 1, 1, 0.96)
 	btn_fire.draw_arc(c, 22.0, 0.0, TAU, 24, ic, 2.5, true)
 	btn_fire.draw_circle(c, 5.5, ic)
 	btn_fire.draw_line(c + Vector2(-28, 0), c + Vector2(-12, 0), ic, 2.8)
@@ -817,10 +817,10 @@ func _draw_fire_button() -> void:
 
 
 func _draw_sniper_scope() -> void:
-	var sz := scope_overlay.size
-	var c := sz * 0.5
-	var r := minf(sz.x, sz.y) * 0.42
-	var black := Color(0.02, 0.03, 0.04, 0.96)
+	var sz: Vector2 = scope_overlay.size
+	var c: Vector2 = sz * 0.5
+	var r: float = minf(sz.x, sz.y) * 0.42
+	var black: Color = Color(0.02, 0.03, 0.04, 0.96)
 
 	# Dark outer mask around circular lens using 4 thick rectangles + thick ring
 	scope_overlay.draw_rect(Rect2(0, 0, sz.x, c.y - r), black)
@@ -831,29 +831,29 @@ func _draw_sniper_scope() -> void:
 	scope_overlay.draw_arc(c, r, 0.0, TAU, 64, Color(0.08, 0.10, 0.12, 1.0), 6.0, true)
 
 	# MIL-dot crosshair inside lens
-	var line_col := Color(0.08, 0.10, 0.12, 0.92)
+	var line_col: Color = Color(0.08, 0.10, 0.12, 0.92)
 	scope_overlay.draw_line(Vector2(c.x - r, c.y), Vector2(c.x + r, c.y), line_col, 1.6)
 	scope_overlay.draw_line(Vector2(c.x, c.y - r), Vector2(c.x, c.y + r), line_col, 1.6)
 	for i in range(-4, 5):
 		if i == 0:
 			continue
-		var off := float(i) * (r * 0.16)
+		var off: float = float(i) * (r * 0.16)
 		scope_overlay.draw_line(Vector2(c.x + off, c.y - 6), Vector2(c.x + off, c.y + 6), line_col, 2.0)
 		scope_overlay.draw_line(Vector2(c.x - 6, c.y + off), Vector2(c.x + 6, c.y + off), line_col, 2.0)
 	scope_overlay.draw_circle(c, 3.2, Color(1.0, 0.22, 0.18, 0.95))
 
 
 func _draw_customizer_overlay() -> void:
-	var sz := customizer_overlay.size
+	var sz: Vector2 = customizer_overlay.size
 	customizer_overlay.draw_rect(Rect2(Vector2.ZERO, sz), Color(0.02, 0.04, 0.08, 0.42))
 	# Subtle placement grid
-	var step := 64.0
-	var gcol := Color(1.0, 1.0, 1.0, 0.07)
-	var x := step
+	var step: float = 64.0
+	var gcol: Color = Color(1.0, 1.0, 1.0, 0.07)
+	var x: float = step
 	while x < sz.x:
 		customizer_overlay.draw_line(Vector2(x, 0), Vector2(x, sz.y), gcol, 1.0)
 		x += step
-	var y := step
+	var y: float = step
 	while y < sz.y:
 		customizer_overlay.draw_line(Vector2(0, y), Vector2(sz.x, y), gcol, 1.0)
 		y += step
@@ -861,31 +861,31 @@ func _draw_customizer_overlay() -> void:
 	# Draw bounding boxes around every customizable HUD element
 	for cid in _custom_controls.keys():
 		var ctrl: Control = _custom_controls[cid]
-		var r := ctrl.get_global_rect().grow(4.0)
-		var is_sel := (cid == _selected_ctrl_id)
-		var col := Color(1.0, 0.84, 0.24, 0.98) if is_sel else Color(0.45, 0.82, 1.0, 0.65)
+		var r: Rect2 = ctrl.get_global_rect().grow(4.0)
+		var is_sel: bool = (String(cid) == _selected_ctrl_id)
+		var col: Color = Color(1.0, 0.84, 0.24, 0.98) if is_sel else Color(0.45, 0.82, 1.0, 0.65)
 		customizer_overlay.draw_rect(r, col, false, 3.0 if is_sel else 1.5)
 
 
 func _build_settings_panel() -> PanelContainer:
-	var p := PanelContainer.new()
+	var p: PanelContainer = PanelContainer.new()
 	p.set_anchors_preset(Control.PRESET_CENTER)
 	p.offset_left = -280
 	p.offset_right = 280
 	p.offset_top = -225
 	p.offset_bottom = 225
-	var sb := _make_style(Color(0.07, 0.10, 0.15, 0.96), Color(0.95, 0.76, 0.25, 0.88), 2, 14)
+	var sb: StyleBoxFlat = _make_style(Color(0.07, 0.10, 0.15, 0.96), Color(0.95, 0.76, 0.25, 0.88), 2, 14)
 	sb.content_margin_left = 20
 	sb.content_margin_right = 20
 	sb.content_margin_top = 16
 	sb.content_margin_bottom = 16
 	p.add_theme_stylebox_override("panel", sb)
 
-	var main_vb := VBoxContainer.new()
+	var main_vb: VBoxContainer = VBoxContainer.new()
 	main_vb.add_theme_constant_override("separation", 12)
 	p.add_child(main_vb)
 
-	var title := Label.new()
+	var title: Label = Label.new()
 	title.text = "SETTINGS"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 22)
@@ -893,11 +893,11 @@ func _build_settings_panel() -> PanelContainer:
 	main_vb.add_child(title)
 
 	# Tabs row
-	var tab_row := HBoxContainer.new()
+	var tab_row: HBoxContainer = HBoxContainer.new()
 	tab_row.add_theme_constant_override("separation", 8)
 	main_vb.add_child(tab_row)
 	for tid in ["GRAPHICS", "CONTROLS", "HUD", "GAME"]:
-		var tb := Button.new()
+		var tb: Button = Button.new()
 		tb.text = tid
 		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tb.custom_minimum_size = Vector2(0, 38)
@@ -907,27 +907,27 @@ func _build_settings_panel() -> PanelContainer:
 		_settings_tab_btns[tid] = tb
 
 	# Content area
-	var tab_container := Control.new()
+	var tab_container: Control = Control.new()
 	tab_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	tab_container.custom_minimum_size = Vector2(0, 265)
 	main_vb.add_child(tab_container)
 
 	# --- GRAPHICS TAB ---
-	var gvb := VBoxContainer.new()
+	var gvb: VBoxContainer = VBoxContainer.new()
 	gvb.set_anchors_preset(Control.PRESET_FULL_RECT)
 	gvb.add_theme_constant_override("separation", 12)
 	tab_container.add_child(gvb)
 	_settings_tabs["GRAPHICS"] = gvb
 
-	var plbl := Label.new()
+	var plbl: Label = Label.new()
 	plbl.text = "Graphics Preset"
 	gvb.add_child(plbl)
-	var prow := HBoxContainer.new()
+	var prow: HBoxContainer = HBoxContainer.new()
 	prow.add_theme_constant_override("separation", 8)
 	gvb.add_child(prow)
-	var pnames := ["LOW", "MEDIUM", "HIGH", "ULTRA"]
+	var pnames: Array[String] = ["LOW", "MEDIUM", "HIGH", "ULTRA"]
 	for i in range(4):
-		var b := Button.new()
+		var b: Button = Button.new()
 		b.text = pnames[i]
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.custom_minimum_size = Vector2(0, 38)
@@ -944,15 +944,15 @@ func _build_settings_panel() -> PanelContainer:
 	chk_shadows.toggled.connect(func(v: bool): GameManager.set_shadows_enabled(v))
 	gvb.add_child(chk_shadows)
 
-	var tlbl := Label.new()
+	var tlbl: Label = Label.new()
 	tlbl.text = "Texture Resolution"
 	gvb.add_child(tlbl)
-	var trow := HBoxContainer.new()
+	var trow: HBoxContainer = HBoxContainer.new()
 	trow.add_theme_constant_override("separation", 8)
 	gvb.add_child(trow)
-	var tnames := ["LOW", "MED", "HIGH", "NATIVE"]
+	var tnames: Array[String] = ["LOW", "MED", "HIGH", "NATIVE"]
 	for i in range(4):
-		var b := Button.new()
+		var b: Button = Button.new()
 		b.text = tnames[i]
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.custom_minimum_size = Vector2(0, 36)
@@ -964,14 +964,14 @@ func _build_settings_panel() -> PanelContainer:
 		trow.add_child(b)
 		_tex_btns[i] = b
 
-	var flbl := Label.new()
+	var flbl: Label = Label.new()
 	flbl.text = "FPS Cap"
 	gvb.add_child(flbl)
-	var frow := HBoxContainer.new()
+	var frow: HBoxContainer = HBoxContainer.new()
 	frow.add_theme_constant_override("separation", 6)
 	gvb.add_child(frow)
 	for cap in [30, 45, 60, 90, 120, 0]:
-		var b := Button.new()
+		var b: Button = Button.new()
 		b.text = "MAX" if cap == 0 else str(cap)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.custom_minimum_size = Vector2(0, 36)
@@ -984,25 +984,25 @@ func _build_settings_panel() -> PanelContainer:
 		_fps_btns[cap] = b
 
 	# --- CONTROLS TAB ---
-	var cvb := VBoxContainer.new()
+	var cvb: VBoxContainer = VBoxContainer.new()
 	cvb.set_anchors_preset(Control.PRESET_FULL_RECT)
 	cvb.add_theme_constant_override("separation", 8)
 	tab_container.add_child(cvb)
 	_settings_tabs["CONTROLS"] = cvb
 
-	var srow := _make_slider_row("Look Sensitivity", 0.06, 0.65, 0.02, func(v: float): GameManager.set_sensitivity(v))
+	var srow: Dictionary = _make_slider_row("Look Sensitivity", 0.06, 0.65, 0.02, func(v: float): GameManager.set_sensitivity(v))
 	cvb.add_child(srow["row"])
 	sens_slider = srow["slider"]
 	sens_val_label = srow["label"]
 	cvb.add_child(sens_slider)
 
-	var arow := _make_slider_row("ADS Sensitivity Mult", 0.20, 1.0, 0.05, func(v: float): GameManager.set_ads_sensitivity_mult(v))
+	var arow: Dictionary = _make_slider_row("ADS Sensitivity Mult", 0.20, 1.0, 0.05, func(v: float): GameManager.set_ads_sensitivity_mult(v))
 	cvb.add_child(arow["row"])
 	ads_sens_slider = arow["slider"]
 	ads_sens_val_label = arow["label"]
 	cvb.add_child(ads_sens_slider)
 
-	var smrow := _make_slider_row("Camera / ADS Smoothing", 0.0, 0.90, 0.05, func(v: float): GameManager.set_camera_smoothing(v))
+	var smrow: Dictionary = _make_slider_row("Camera / ADS Smoothing", 0.0, 0.90, 0.05, func(v: float): GameManager.set_camera_smoothing(v))
 	cvb.add_child(smrow["row"])
 	smooth_slider = smrow["slider"]
 	smooth_val_label = smrow["label"]
@@ -1024,19 +1024,19 @@ func _build_settings_panel() -> PanelContainer:
 	cvb.add_child(chk_auto_fire)
 
 	# --- HUD TAB ---
-	var hvb := VBoxContainer.new()
+	var hvb: VBoxContainer = VBoxContainer.new()
 	hvb.set_anchors_preset(Control.PRESET_FULL_RECT)
 	hvb.add_theme_constant_override("separation", 14)
 	tab_container.add_child(hvb)
 	_settings_tabs["HUD"] = hvb
 
-	var hdesc := Label.new()
+	var hdesc: Label = Label.new()
 	hdesc.text = "Customize your mobile touch controls:\nDrag any button or joystick to move it, resize it,\nand adjust transparency. Changes save automatically."
 	hdesc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hdesc.add_theme_color_override("font_color", Color(0.84, 0.88, 0.94))
 	hvb.add_child(hdesc)
 
-	var open_cust := Button.new()
+	var open_cust: Button = Button.new()
 	open_cust.text = "OPEN HUD CUSTOMIZER"
 	open_cust.custom_minimum_size = Vector2(0, 56)
 	open_cust.add_theme_font_size_override("font_size", 17)
@@ -1047,7 +1047,7 @@ func _build_settings_panel() -> PanelContainer:
 	)
 	hvb.add_child(open_cust)
 
-	var reset_hud := Button.new()
+	var reset_hud: Button = Button.new()
 	reset_hud.text = "RESET HUD TO DEFAULT"
 	reset_hud.custom_minimum_size = Vector2(0, 44)
 	_style_tactical_btn(reset_hud, Color(0.28, 0.16, 0.14, 0.92), Color(0.92, 0.48, 0.36, 0.85), 10)
@@ -1059,7 +1059,7 @@ func _build_settings_panel() -> PanelContainer:
 	hvb.add_child(reset_hud)
 
 	# --- GAME / AUDIO TAB ---
-	var mvb := VBoxContainer.new()
+	var mvb: VBoxContainer = VBoxContainer.new()
 	mvb.set_anchors_preset(Control.PRESET_FULL_RECT)
 	mvb.add_theme_constant_override("separation", 14)
 	tab_container.add_child(mvb)
@@ -1070,14 +1070,14 @@ func _build_settings_panel() -> PanelContainer:
 	chk_mute.toggled.connect(func(v: bool): GameManager.set_muted(v))
 	mvb.add_child(chk_mute)
 
-	var mlbl := Label.new()
+	var mlbl: Label = Label.new()
 	mlbl.text = "Training Mode"
 	mvb.add_child(mlbl)
-	var mrow := HBoxContainer.new()
+	var mrow: HBoxContainer = HBoxContainer.new()
 	mrow.add_theme_constant_override("separation", 10)
 	mvb.add_child(mrow)
 	for pair in [["FREE", GameManager.GameMode.FREE_PRACTICE], ["60s DRILL", GameManager.GameMode.DRILL_60], ["MOVING", GameManager.GameMode.MOVING_ONLY]]:
-		var mb := Button.new()
+		var mb: Button = Button.new()
 		mb.text = pair[0]
 		mb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		mb.custom_minimum_size = Vector2(0, 42)
@@ -1089,7 +1089,7 @@ func _build_settings_panel() -> PanelContainer:
 		)
 		mrow.add_child(mb)
 
-	var reset_score := Button.new()
+	var reset_score: Button = Button.new()
 	reset_score.text = "RESET CURRENT ROUND"
 	reset_score.custom_minimum_size = Vector2(0, 44)
 	_style_tactical_btn(reset_score, Color(0.28, 0.16, 0.14, 0.92), Color(0.92, 0.48, 0.36, 0.85), 10)
@@ -1100,7 +1100,7 @@ func _build_settings_panel() -> PanelContainer:
 	mvb.add_child(reset_score)
 
 	# Bottom close button
-	var close_btn := Button.new()
+	var close_btn: Button = Button.new()
 	close_btn.text = "RESUME"
 	close_btn.custom_minimum_size = Vector2(0, 44)
 	_style_tactical_btn(close_btn, Color(0.18, 0.46, 0.26, 0.95), Color(0.45, 0.95, 0.56, 0.88), 10)
@@ -1115,16 +1115,16 @@ func _build_settings_panel() -> PanelContainer:
 
 
 func _make_slider_row(label_text: String, min_v: float, max_v: float, step_v: float, on_change: Callable) -> Dictionary:
-	var row := HBoxContainer.new()
-	var lbl := Label.new()
+	var row: HBoxContainer = HBoxContainer.new()
+	var lbl: Label = Label.new()
 	lbl.text = label_text
 	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(lbl)
-	var vlbl := Label.new()
+	var vlbl: Label = Label.new()
 	vlbl.text = "0.00"
 	row.add_child(vlbl)
 
-	var sl := HSlider.new()
+	var sl: HSlider = HSlider.new()
 	sl.min_value = min_v
 	sl.max_value = max_v
 	sl.step = step_v
@@ -1151,19 +1151,19 @@ func _close_settings() -> void:
 
 
 func _build_hud_customizer_overlay() -> Control:
-	var ov := Control.new()
+	var ov: Control = Control.new()
 	ov.set_anchors_preset(Control.PRESET_FULL_RECT)
 	ov.mouse_filter = Control.MOUSE_FILTER_STOP
 	ov.draw.connect(_draw_customizer_overlay)
 
-	var bar := PanelContainer.new()
+	var bar: PanelContainer = PanelContainer.new()
 	bar.name = "Toolbar"
 	bar.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	bar.offset_left = -380
 	bar.offset_right = 380
 	bar.offset_top = 12
 	bar.offset_bottom = 112
-	var sb := _make_style(Color(0.06, 0.09, 0.14, 0.94), Color(1.0, 0.82, 0.25, 0.95), 2, 12)
+	var sb: StyleBoxFlat = _make_style(Color(0.06, 0.09, 0.14, 0.94), Color(1.0, 0.82, 0.25, 0.95), 2, 12)
 	sb.content_margin_left = 14
 	sb.content_margin_right = 14
 	sb.content_margin_top = 8
@@ -1171,11 +1171,11 @@ func _build_hud_customizer_overlay() -> Control:
 	bar.add_theme_stylebox_override("panel", sb)
 	ov.add_child(bar)
 
-	var vb := VBoxContainer.new()
+	var vb: VBoxContainer = VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 6)
 	bar.add_child(vb)
 
-	var top := HBoxContainer.new()
+	var top: HBoxContainer = HBoxContainer.new()
 	top.add_theme_constant_override("separation", 10)
 	vb.add_child(top)
 
@@ -1186,7 +1186,7 @@ func _build_hud_customizer_overlay() -> Control:
 	cust_selected_label.add_theme_color_override("font_color", Color(1.0, 0.86, 0.34))
 	top.add_child(cust_selected_label)
 
-	var reset_btn := Button.new()
+	var reset_btn: Button = Button.new()
 	reset_btn.text = "RESET"
 	reset_btn.custom_minimum_size = Vector2(82, 34)
 	_style_tactical_btn(reset_btn, Color(0.28, 0.16, 0.14, 0.95), Color(0.92, 0.46, 0.36, 0.9), 8)
@@ -1198,25 +1198,25 @@ func _build_hud_customizer_overlay() -> Control:
 	)
 	top.add_child(reset_btn)
 
-	var cancel_btn := Button.new()
+	var cancel_btn: Button = Button.new()
 	cancel_btn.text = "CANCEL"
 	cancel_btn.custom_minimum_size = Vector2(86, 34)
 	_style_tactical_btn(cancel_btn, Color(0.16, 0.20, 0.26, 0.95), Color(0.75, 0.82, 0.92, 0.8), 8)
 	cancel_btn.pressed.connect(func(): _close_hud_customizer(false))
 	top.add_child(cancel_btn)
 
-	var save_btn := Button.new()
+	var save_btn: Button = Button.new()
 	save_btn.text = "SAVE"
 	save_btn.custom_minimum_size = Vector2(86, 34)
 	_style_tactical_btn(save_btn, Color(0.18, 0.52, 0.28, 0.98), Color(0.45, 0.96, 0.58, 0.95), 8)
 	save_btn.pressed.connect(func(): _close_hud_customizer(true))
 	top.add_child(save_btn)
 
-	var sl_row := HBoxContainer.new()
+	var sl_row: HBoxContainer = HBoxContainer.new()
 	sl_row.add_theme_constant_override("separation", 14)
 	vb.add_child(sl_row)
 
-	var sc_lbl := Label.new()
+	var sc_lbl: Label = Label.new()
 	sc_lbl.text = "Scale"
 	sl_row.add_child(sc_lbl)
 	cust_scale_slider = HSlider.new()
@@ -1231,7 +1231,7 @@ func _build_hud_customizer_overlay() -> Control:
 	cust_scale_val.custom_minimum_size = Vector2(48, 0)
 	sl_row.add_child(cust_scale_val)
 
-	var op_lbl := Label.new()
+	var op_lbl: Label = Label.new()
 	op_lbl.text = "Opacity"
 	sl_row.add_child(op_lbl)
 	cust_opacity_slider = HSlider.new()
@@ -1276,7 +1276,7 @@ func _close_hud_customizer(save: bool) -> void:
 
 func _select_customizer_control(cid: String) -> void:
 	_selected_ctrl_id = cid
-	var entry := _get_effective_entry(cid, _editing_layout)
+	var entry: Dictionary = _get_effective_entry(cid, _editing_layout)
 	cust_selected_label.text = "DRAG ANY CONTROL  •  SELECTED: %s" % CONTROL_LABELS.get(cid, cid.to_upper())
 	cust_scale_slider.set_value_no_signal(float(entry["scale"]))
 	cust_scale_val.text = "%.2fx" % float(entry["scale"])
@@ -1285,7 +1285,7 @@ func _select_customizer_control(cid: String) -> void:
 
 
 func _on_cust_scale_changed(v: float) -> void:
-	var entry := _get_effective_entry(_selected_ctrl_id, _editing_layout)
+	var entry: Dictionary = _get_effective_entry(_selected_ctrl_id, _editing_layout)
 	entry["scale"] = v
 	_editing_layout[_selected_ctrl_id] = entry
 	cust_scale_val.text = "%.2fx" % v
@@ -1294,7 +1294,7 @@ func _on_cust_scale_changed(v: float) -> void:
 
 
 func _on_cust_opacity_changed(v: float) -> void:
-	var entry := _get_effective_entry(_selected_ctrl_id, _editing_layout)
+	var entry: Dictionary = _get_effective_entry(_selected_ctrl_id, _editing_layout)
 	entry["opacity"] = v
 	_editing_layout[_selected_ctrl_id] = entry
 	cust_opacity_val.text = "%d%%" % int(round(v * 100.0))
@@ -1303,24 +1303,24 @@ func _on_cust_opacity_changed(v: float) -> void:
 
 
 func _build_results_panel() -> PanelContainer:
-	var p := PanelContainer.new()
+	var p: PanelContainer = PanelContainer.new()
 	p.set_anchors_preset(Control.PRESET_CENTER)
 	p.offset_left = -195
 	p.offset_right = 195
 	p.offset_top = -145
 	p.offset_bottom = 145
-	var sb := _make_style(Color(0.07, 0.10, 0.15, 0.96), Color(1.0, 0.80, 0.25, 0.92), 3, 14)
+	var sb: StyleBoxFlat = _make_style(Color(0.07, 0.10, 0.15, 0.96), Color(1.0, 0.80, 0.25, 0.92), 3, 14)
 	sb.content_margin_left = 24
 	sb.content_margin_right = 24
 	sb.content_margin_top = 20
 	sb.content_margin_bottom = 20
 	p.add_theme_stylebox_override("panel", sb)
 
-	var vb := VBoxContainer.new()
+	var vb: VBoxContainer = VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 14)
 	p.add_child(vb)
 
-	var title := Label.new()
+	var title: Label = Label.new()
 	title.text = "60s DRILL COMPLETE"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 24)
@@ -1332,11 +1332,11 @@ func _build_results_panel() -> PanelContainer:
 	results_summary.add_theme_font_size_override("font_size", 18)
 	vb.add_child(results_summary)
 
-	var brow := HBoxContainer.new()
+	var brow: HBoxContainer = HBoxContainer.new()
 	brow.add_theme_constant_override("separation", 12)
 	vb.add_child(brow)
 
-	var retry := Button.new()
+	var retry: Button = Button.new()
 	retry.text = "RETRY"
 	retry.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	retry.custom_minimum_size = Vector2(0, 46)
@@ -1348,7 +1348,7 @@ func _build_results_panel() -> PanelContainer:
 	)
 	brow.add_child(retry)
 
-	var free_btn := Button.new()
+	var free_btn: Button = Button.new()
 	free_btn.text = "FREE MODE"
 	free_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	free_btn.custom_minimum_size = Vector2(0, 46)
@@ -1364,10 +1364,10 @@ func _build_results_panel() -> PanelContainer:
 
 
 func _apply_graphics_settings() -> void:
-	var scene_root := get_parent()
+	var scene_root: Node = get_parent()
 	if scene_root == null:
 		return
-	var vp := get_viewport()
+	var vp: Viewport = get_viewport()
 
 	# Scale 3D resolution & mipmap bias based on graphics preset & texture resolution
 	match GameManager.graphics_preset:
@@ -1390,7 +1390,7 @@ func _apply_graphics_settings() -> void:
 		_:
 			vp.texture_mipmap_bias = -0.35
 
-	var sun := scene_root.get_node_or_null("DirectionalLight3D") as DirectionalLight3D
+	var sun: DirectionalLight3D = scene_root.get_node_or_null("DirectionalLight3D") as DirectionalLight3D
 	if sun != null:
 		sun.shadow_enabled = GameManager.shadows_enabled
 		match GameManager.graphics_preset:
@@ -1411,9 +1411,9 @@ func _apply_graphics_settings() -> void:
 				sun.directional_shadow_max_distance = 98.0
 				sun.shadow_blur = 2.0
 
-	var world_env := scene_root.get_node_or_null("WorldEnvironment") as WorldEnvironment
+	var world_env: WorldEnvironment = scene_root.get_node_or_null("WorldEnvironment") as WorldEnvironment
 	if world_env != null and world_env.environment != null:
-		var env := world_env.environment
+		var env: Environment = world_env.environment
 		env.fog_enabled = (GameManager.graphics_preset >= GameManager.GraphicsPreset.MEDIUM)
 		env.tonemap_exposure = 0.90
 
@@ -1423,7 +1423,7 @@ func _on_mode_btn_pressed() -> void:
 		return
 	results_panel.visible = false
 	_set_overlay_open(false)
-	var next_mode := (GameManager.mode + 1) % 3
+	var next_mode: int = (GameManager.mode + 1) % 3
 	GameManager.set_mode(next_mode)
 
 
@@ -1497,7 +1497,7 @@ func _on_ammo_changed(current: int, reserve: int, _max_ammo: int, is_reloading: 
 		ammo_label.add_theme_color_override("font_color", Color(1.0, 0.80, 0.28))
 	else:
 		ammo_label.text = "%d / %d" % [current, reserve]
-		var col := Color(1.0, 0.36, 0.28) if current <= 2 else Color(0.96, 0.98, 1.0)
+		var col: Color = Color(1.0, 0.36, 0.28) if current <= 2 else Color(0.96, 0.98, 1.0)
 		ammo_label.add_theme_color_override("font_color", col)
 
 
@@ -1508,7 +1508,7 @@ func _on_reload_progress(progress: float) -> void:
 
 func _on_ads_changed(is_aiming: bool, has_scope: bool) -> void:
 	crosshair.is_aiming = is_aiming
-	var show_scope := is_aiming and has_scope
+	var show_scope: bool = is_aiming and has_scope
 	scope_overlay.visible = show_scope
 	if show_scope:
 		scope_overlay.queue_redraw()
@@ -1566,7 +1566,7 @@ func _on_mode_changed(_new_mode: int) -> void:
 
 
 func _on_drill_finished(final_score: int, accuracy: float, is_best: bool) -> void:
-	var best_txt := " (NEW BEST!)" if is_best else ""
+	var best_txt: String = " (NEW BEST!)" if is_best else ""
 	results_summary.text = "Score: %d%s\nBest: %d\nAccuracy: %d%%\nMax Streak: %d" % [
 		final_score,
 		best_txt,

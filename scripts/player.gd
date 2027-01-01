@@ -12,43 +12,47 @@ signal hitmarker_triggered(is_bullseye: bool)
 signal target_hovered(hovered: bool)
 signal interact_prompt_changed(visible: bool, label: String, accent: Color)
 
-const WALK_SPEED := 5.6
-const SPRINT_SPEED := 8.1
-const CROUCH_SPEED := 3.2
-const JUMP_VELOCITY := 5.9
-const GRAVITY := 15.5
-const ACCEL := 18.0
-const DECEL := 14.0
+const WALK_SPEED: float = 5.6
+const SPRINT_SPEED: float = 8.1
+const CROUCH_SPEED: float = 3.2
+const JUMP_VELOCITY: float = 5.9
+const GRAVITY: float = 15.5
+const ACCEL: float = 18.0
+const DECEL: float = 14.0
 
-const PITCH_MIN := -0.95
-const PITCH_MAX := 0.85
-const ARC_POINTS := 18
+const MOVE_IDLE_THRESHOLD: float = 0.1
+const RUN_ENTER_THRESHOLD: float = 0.7
+const RUN_EXIT_THRESHOLD: float = 0.62
 
-@export var move_bounds := Vector2(22.0, 18.0)
+const PITCH_MIN: float = -0.95
+const PITCH_MAX: float = 0.85
+const ARC_POINTS: int = 18
 
-var yaw := 0.0
-var pitch := -0.04
-var _target_yaw := 0.0
-var _target_pitch := -0.04
-var _recoil_pitch_offset := 0.0
-var _shake_amount := 0.0
+@export var move_bounds: Vector2 = Vector2(22.0, 18.0)
 
-var is_aiming := false
-var is_crouching := false
-var is_firing_input := false
-var _fire_just_pressed := false
+var yaw: float = 0.0
+var pitch: float = -0.04
+var _target_yaw: float = 0.0
+var _target_pitch: float = -0.04
+var _recoil_pitch_offset: float = 0.0
+var _shake_amount: float = 0.0
+
+var is_aiming: bool = false
+var is_crouching: bool = false
+var is_firing_input: bool = false
+var _fire_just_pressed: bool = false
 
 # Weapon & inventory state
 var current_weapon_id: int = WeaponData.WeaponId.ASSAULT_RIFLE
-var _pending_weapon_id := -1
-var _switch_timer := 0.0
-var _switch_duration := 0.34
-var _switch_swapped := false
+var _pending_weapon_id: int = -1
+var _switch_timer: float = 0.0
+var _switch_duration: float = 0.34
+var _switch_swapped: bool = false
 var _mag_ammo: Dictionary = {}
 var _reserve_ammo: Dictionary = {}
-var is_reloading := false
-var _reload_timer := 0.0
-var _reload_duration := 1.35
+var is_reloading: bool = false
+var _reload_timer: float = 0.0
+var _reload_duration: float = 1.35
 
 # Grenade state
 var active_grenade_type: int = WeaponData.GrenadeType.FRAG
@@ -56,23 +60,25 @@ var grenade_counts: Dictionary = {
 	WeaponData.GrenadeType.FRAG: 3,
 	WeaponData.GrenadeType.SMOKE: 3,
 }
-var _grenade_aiming := false
-var _grenade_charge := 0.0
-var _grenade_throw_anim := 0.0
+var _grenade_aiming: bool = false
+var _grenade_charge: float = 0.0
+var _grenade_throw_anim: float = 0.0
 var _arc_dots: Array[MeshInstance3D] = []
 
-var _move_input := Vector2.ZERO
-var _fire_cooldown := 0.0
-var _recoil_kick := 0.0
-var _spread := 0.01
-var _hovering_target := false
-var _desktop_mouse_captured := false
-var _sprint_desktop := false
+var _move_input: Vector2 = Vector2.ZERO
+var _move_magnitude: float = 0.0
+var _is_running: bool = false
+var _fire_cooldown: float = 0.0
+var _recoil_kick: float = 0.0
+var _spread: float = 0.01
+var _hovering_target: bool = false
+var _desktop_mouse_captured: bool = false
+var _sprint_desktop: bool = false
 
 var _active_table: WeaponTable = null
-var _active_slot_idx := -1
-var _last_prompt_label := ""
-var _last_prompt_visible := false
+var _active_slot_idx: int = -1
+var _last_prompt_label: String = ""
+var _last_prompt_visible: bool = false
 
 @onready var collision_shape: CollisionShape3D = $CollisionShape3D
 @onready var soldier: SoldierVisual = $SoldierVisual
@@ -89,25 +95,26 @@ func _ready() -> void:
 	pitch = -0.04
 	_target_pitch = pitch
 	add_to_group("player")
-	_fx_parent = get_parent()
+	_fx_parent = get_parent() as Node3D
 	spring_arm.add_excluded_object(get_rid())
 
 	# Duplicate CapsuleShape3D so height changes never mutate shared resource
 	if collision_shape.shape is CapsuleShape3D:
-		collision_shape.shape = collision_shape.shape.duplicate()
+		collision_shape.shape = collision_shape.shape.duplicate() as CapsuleShape3D
 
 	_reset_inventory()
 	_build_grenade_arc()
 	GameManager.round_reset.connect(_on_round_reset)
 
 	_emit_weapon_and_ammo()
-	grenade_changed.emit(active_grenade_type, grenade_counts[WeaponData.GrenadeType.FRAG], grenade_counts[WeaponData.GrenadeType.SMOKE])
+	grenade_changed.emit(active_grenade_type, int(grenade_counts[WeaponData.GrenadeType.FRAG]), int(grenade_counts[WeaponData.GrenadeType.SMOKE]))
 	crosshair_spread_changed.emit(_spread)
 
 
 func _reset_inventory() -> void:
-	for wid in WeaponData.ORDER:
-		var wd := WeaponData.get_weapon(wid)
+	for wid_var: Variant in WeaponData.ORDER:
+		var wid: int = int(wid_var)
+		var wd: Dictionary = WeaponData.get_weapon(wid)
 		_mag_ammo[wid] = int(wd["mag_size"])
 		_reserve_ammo[wid] = int(wd["reserve_max"])
 	grenade_counts[WeaponData.GrenadeType.FRAG] = 3
@@ -116,10 +123,12 @@ func _reset_inventory() -> void:
 	_reload_timer = 0.0
 	if soldier != null:
 		soldier.cancel_reload_anim()
+		soldier.cancel_grenade_anim()
 	_switch_timer = 0.0
 	_pending_weapon_id = -1
 	_grenade_aiming = false
 	_grenade_charge = 0.0
+	_is_running = false
 	_set_arc_visible(false)
 	reload_progress_changed.emit(0.0)
 
@@ -129,23 +138,23 @@ func _on_round_reset() -> void:
 	_recoil_pitch_offset = 0.0
 	_recoil_kick = 0.0
 	_emit_weapon_and_ammo()
-	grenade_changed.emit(active_grenade_type, grenade_counts[WeaponData.GrenadeType.FRAG], grenade_counts[WeaponData.GrenadeType.SMOKE])
+	grenade_changed.emit(active_grenade_type, int(grenade_counts[WeaponData.GrenadeType.FRAG]), int(grenade_counts[WeaponData.GrenadeType.SMOKE]))
 
 
 func _build_grenade_arc() -> void:
-	var dot_mesh := SphereMesh.new()
+	var dot_mesh: SphereMesh = SphereMesh.new()
 	dot_mesh.radius = 0.055
 	dot_mesh.height = 0.11
 	dot_mesh.radial_segments = 8
 	dot_mesh.rings = 4
-	var dot_mat := StandardMaterial3D.new()
+	var dot_mat: StandardMaterial3D = StandardMaterial3D.new()
 	dot_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	dot_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	dot_mat.albedo_color = Color(1.0, 0.84, 0.28, 0.85)
 
 	var parent_node: Node = _fx_parent if _fx_parent != null else self
-	for i in range(ARC_POINTS):
-		var mi := MeshInstance3D.new()
+	for i: int in range(ARC_POINTS):
+		var mi: MeshInstance3D = MeshInstance3D.new()
 		mi.mesh = dot_mesh
 		mi.material_override = dot_mat
 		mi.visible = false
@@ -154,58 +163,62 @@ func _build_grenade_arc() -> void:
 
 
 func _set_arc_visible(vis: bool) -> void:
-	for d in _arc_dots:
+	for d: MeshInstance3D in _arc_dots:
 		if is_instance_valid(d):
 			d.visible = vis
 
 
 func _update_grenade_arc() -> void:
-	var origin := _get_grenade_spawn_pos()
-	var vel := _get_grenade_launch_velocity()
-	var g := GrenadeProjectile.GRAVITY
-	var step_t := 0.085
-	for i in range(_arc_dots.size()):
-		var d := _arc_dots[i]
+	var origin: Vector3 = _get_grenade_spawn_pos()
+	var vel: Vector3 = _get_grenade_launch_velocity()
+	var g: float = GrenadeProjectile.GRAVITY
+	var step_t: float = 0.085
+	for i: int in range(_arc_dots.size()):
+		var d: MeshInstance3D = _arc_dots[i]
 		if not is_instance_valid(d):
 			continue
-		var t := float(i + 1) * step_t
-		var p := origin + vel * t + Vector3(0.0, -0.5 * g * t * t, 0.0)
+		var t: float = float(i + 1) * step_t
+		var p: Vector3 = origin + vel * t + Vector3(0.0, -0.5 * g * t * t, 0.0)
 		d.global_position = p
 		d.scale = Vector3.ONE * lerpf(1.15, 0.55, float(i) / float(ARC_POINTS))
 		d.visible = (p.y >= 0.05)
 
 
 func _get_grenade_spawn_pos() -> Vector3:
-	return camera_pivot.global_position + (-camera.global_transform.basis.z * 0.45) + camera.global_transform.basis.x * 0.28 + Vector3(0, 0.08, 0)
+	return camera_pivot.global_position + (-camera.global_transform.basis.z * 0.45) + camera.global_transform.basis.x * 0.28 + Vector3(0.0, 0.08, 0.0)
 
 
 func _get_grenade_launch_velocity() -> Vector3:
-	var gdata := WeaponData.get_grenade(active_grenade_type)
+	var gdata: Dictionary = WeaponData.get_grenade(active_grenade_type)
 	var spd: float = float(gdata["throw_speed"])
-	var dir := (-camera.global_transform.basis.z + Vector3(0.0, 0.28, 0.0)).normalized()
+	var dir: Vector3 = (-camera.global_transform.basis.z + Vector3(0.0, 0.28, 0.0)).normalized()
 	return dir * spd + velocity * 0.25
 
 
 func _emit_weapon_and_ammo() -> void:
-	var wd := WeaponData.get_weapon(current_weapon_id)
+	var wd: Dictionary = WeaponData.get_weapon(current_weapon_id)
 	weapon_changed.emit(current_weapon_id, wd)
 	ammo_changed.emit(int(_mag_ammo.get(current_weapon_id, 0)), int(_reserve_ammo.get(current_weapon_id, 0)), int(wd["mag_size"]), is_reloading)
 
 
-func set_move_input(vec: Vector2) -> void:
+func set_move_input(vec: Vector2, analog_mag: float = -1.0) -> void:
 	_move_input = vec.limit_length(1.0)
+	if analog_mag >= 0.0:
+		_move_magnitude = clampf(analog_mag, 0.0, 1.0)
+	else:
+		_move_magnitude = _move_input.length()
 
 
 func add_look_delta(delta_px: Vector2) -> void:
-	var sens := GameManager.look_sensitivity
+	var sens: float = GameManager.look_sensitivity
 	if is_aiming:
 		sens *= GameManager.ads_sensitivity_mult
-		if WeaponData.get_weapon(current_weapon_id)["has_scope"]:
+		if bool(WeaponData.get_weapon(current_weapon_id)["has_scope"]):
 			sens *= 0.45
 	if _hovering_target and GameManager.aim_assist:
 		sens *= 0.72
 	_target_yaw -= deg_to_rad(delta_px.x * sens)
-	var y_sign := -1.0 if GameManager.invert_y else 1.0
+	var y_sign: float = -1.0 if GameManager.invert_y else 1.0
 	_target_pitch = clampf(_target_pitch - deg_to_rad(delta_px.y * sens * y_sign), PITCH_MIN, PITCH_MAX)
 
 
@@ -233,6 +246,8 @@ func toggle_ads() -> void:
 
 func toggle_crouch() -> void:
 	is_crouching = not is_crouching
+	if is_crouching:
+		_is_running = false
 	crouch_changed.emit(is_crouching)
 
 
@@ -248,7 +263,7 @@ func trigger_jump() -> void:
 
 
 func trigger_reload() -> void:
-	var wd := WeaponData.get_weapon(current_weapon_id)
+	var wd: Dictionary = WeaponData.get_weapon(current_weapon_id)
 	var max_mag: int = int(wd["mag_size"])
 	var cur_mag: int = int(_mag_ammo.get(current_weapon_id, 0))
 	var res: int = int(_reserve_ammo.get(current_weapon_id, 0))
@@ -275,13 +290,14 @@ func equip_weapon(weapon_id: int) -> void:
 	_reload_timer = 0.0
 	if soldier != null:
 		soldier.cancel_reload_anim()
+		soldier.cancel_grenade_anim()
 	reload_progress_changed.emit(0.0)
 	_grenade_aiming = false
 	_grenade_charge = 0.0
 	_set_arc_visible(false)
 
 	_pending_weapon_id = weapon_id
-	var wd := WeaponData.get_weapon(weapon_id)
+	var wd: Dictionary = WeaponData.get_weapon(weapon_id)
 	_switch_duration = float(wd["switch_time"])
 	_switch_timer = _switch_duration
 	_switch_swapped = false
@@ -289,17 +305,17 @@ func equip_weapon(weapon_id: int) -> void:
 
 
 func cycle_weapon() -> void:
-	var idx := WeaponData.ORDER.find(current_weapon_id)
-	var next_id: int = WeaponData.ORDER[(idx + 1) % WeaponData.ORDER.size()]
+	var idx: int = WeaponData.ORDER.find(current_weapon_id)
+	var next_id: int = int(WeaponData.ORDER[(idx + 1) % WeaponData.ORDER.size()])
 	equip_weapon(next_id)
 
 
 func toggle_grenade_type() -> void:
 	active_grenade_type = WeaponData.GrenadeType.SMOKE if active_grenade_type == WeaponData.GrenadeType.FRAG else WeaponData.GrenadeType.FRAG
-	grenade_changed.emit(active_grenade_type, grenade_counts[WeaponData.GrenadeType.FRAG], grenade_counts[WeaponData.GrenadeType.SMOKE])
+	grenade_changed.emit(active_grenade_type, int(grenade_counts[WeaponData.GrenadeType.FRAG]), int(grenade_counts[WeaponData.GrenadeType.SMOKE]))
 	SoundFX.play_beep()
-	var gdata := WeaponData.get_grenade(active_grenade_type)
-	GameManager.notify("Selected: %s" % gdata["name"], gdata["accent"])
+	var gdata: Dictionary = WeaponData.get_grenade(active_grenade_type)
+	GameManager.notify("Selected: %s" % String(gdata["name"]), gdata["accent"] as Color)
 
 
 func begin_grenade_aim() -> void:
@@ -327,14 +343,16 @@ func release_grenade() -> void:
 		_grenade_charge = 0.0
 		return
 	grenade_counts[active_grenade_type] = count - 1
-	grenade_changed.emit(active_grenade_type, grenade_counts[WeaponData.GrenadeType.FRAG], grenade_counts[WeaponData.GrenadeType.SMOKE])
+	grenade_changed.emit(active_grenade_type, int(grenade_counts[WeaponData.GrenadeType.FRAG]), int(grenade_counts[WeaponData.GrenadeType.SMOKE]))
 	_grenade_throw_anim = 0.01
 	_grenade_charge = 0.0
 	SoundFX.play_grenade_throw()
+	if soldier != null:
+		soldier.trigger_grenade_anim()
 
 	var parent_node: Node = _fx_parent if _fx_parent != null else get_tree().current_scene
 	if parent_node != null:
-		var proj := GrenadeProjectile.new()
+		var proj: GrenadeProjectile = GrenadeProjectile.new()
 		parent_node.add_child(proj)
 		proj.launch(_get_grenade_spawn_pos(), _get_grenade_launch_velocity(), active_grenade_type)
 
@@ -348,13 +366,13 @@ func cancel_grenade_aim() -> void:
 func interact_with_table() -> void:
 	if _active_table == null or _active_slot_idx < 0:
 		return
-	var info := _active_table.get_slot_info(_active_slot_idx)
+	var info: Dictionary = _active_table.get_slot_info(_active_slot_idx)
 	if info.is_empty():
 		return
 	SoundFX.play_pickup()
-	if info["kind"] == "weapon":
+	if String(info["kind"]) == "weapon":
 		var wid: int = int(info["item_id"])
-		var wd := WeaponData.get_weapon(wid)
+		var wd: Dictionary = WeaponData.get_weapon(wid)
 		_mag_ammo[wid] = int(wd["mag_size"])
 		_reserve_ammo[wid] = int(wd["reserve_max"])
 		if wid == current_weapon_id:
@@ -363,17 +381,17 @@ func interact_with_table() -> void:
 				soldier.cancel_reload_anim()
 			reload_progress_changed.emit(0.0)
 			_emit_weapon_and_ammo()
-			GameManager.notify("Ammo Refilled: %s" % wd["name"], wd["accent"])
+			GameManager.notify("Ammo Refilled: %s" % String(wd["name"]), wd["accent"] as Color)
 		else:
 			equip_weapon(wid)
-			GameManager.notify("Equipped: %s" % wd["name"], wd["accent"])
+			GameManager.notify("Equipped: %s" % String(wd["name"]), wd["accent"] as Color)
 	else:
 		var gt: int = int(info["item_id"])
-		var gd := WeaponData.get_grenade(gt)
+		var gd: Dictionary = WeaponData.get_grenade(gt)
 		grenade_counts[gt] = int(gd["max_carry"])
 		active_grenade_type = gt
-		grenade_changed.emit(active_grenade_type, grenade_counts[WeaponData.GrenadeType.FRAG], grenade_counts[WeaponData.GrenadeType.SMOKE])
-		GameManager.notify("Restocked: %s (x%d)" % [gd["name"], grenade_counts[gt]], gd["accent"])
+		grenade_changed.emit(active_grenade_type, int(grenade_counts[WeaponData.GrenadeType.FRAG]), int(grenade_counts[WeaponData.GrenadeType.SMOKE]))
+		GameManager.notify("Restocked: %s (x%d)" % [String(gd["name"]), int(grenade_counts[gt])], gd["accent"] as Color)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -381,22 +399,27 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	if event is InputEventMouseMotion and _desktop_mouse_captured:
-		add_look_delta(event.relative * 1.1)
+		var mm: InputEventMouseMotion = event as InputEventMouseMotion
+		add_look_delta(mm.relative * 1.1)
 	elif event is InputEventMouseButton and _desktop_mouse_captured:
-		if event.button_index == MOUSE_BUTTON_LEFT:
-			set_firing(event.pressed)
-		elif event.button_index == MOUSE_BUTTON_RIGHT:
-			set_aiming(event.pressed)
-	elif event is InputEventKey and not event.echo:
-		if event.keycode == KEY_G:
-			if event.pressed:
+		var mb: InputEventMouseButton = event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			set_firing(mb.pressed)
+		elif mb.button_index == MOUSE_BUTTON_RIGHT:
+			set_aiming(mb.pressed)
+	elif event is InputEventKey:
+		var ke: InputEventKey = event as InputEventKey
+		if ke.echo:
+			return
+		if ke.keycode == KEY_G:
+			if ke.pressed:
 				begin_grenade_aim()
 			else:
 				release_grenade()
 			return
-		if not event.pressed:
+		if not ke.pressed:
 			return
-		match event.keycode:
+		match ke.keycode:
 			KEY_ESCAPE:
 				_desktop_mouse_captured = not _desktop_mouse_captured
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if _desktop_mouse_captured else Input.MOUSE_MODE_VISIBLE
@@ -427,17 +450,17 @@ func set_desktop_mouse_captured(captured: bool) -> void:
 
 func _physics_process(delta: float) -> void:
 	# Smooth damped camera rotation toward target yaw/pitch
-	var smooth := GameManager.camera_smoothing
+	var smooth: float = GameManager.camera_smoothing
 	if smooth <= 0.01:
 		yaw = _target_yaw
 		pitch = _target_pitch
 	else:
-		var damp_rate := lerpf(32.0, 6.5, smooth)
-		var alpha := minf(delta * damp_rate, 1.0)
+		var damp_rate: float = lerpf(32.0, 6.5, smooth)
+		var alpha: float = minf(delta * damp_rate, 1.0)
 		yaw = lerpf(yaw, _target_yaw, alpha)
 		pitch = lerpf(pitch, _target_pitch, alpha)
 
-	var wd := WeaponData.get_weapon(current_weapon_id)
+	var wd: Dictionary = WeaponData.get_weapon(current_weapon_id)
 	# Smooth recoil recovery
 	_recoil_pitch_offset = lerpf(_recoil_pitch_offset, 0.0, minf(delta * float(wd["recoil_recover"]), 1.0))
 	_shake_amount = lerpf(_shake_amount, 0.0, minf(delta * 12.0, 1.0))
@@ -448,11 +471,13 @@ func _physics_process(delta: float) -> void:
 		return
 
 	# Combine mobile analog stick with keyboard WASD
-	var kb_input := Vector2(
+	var kb_input: Vector2 = Vector2(
 		Input.get_action_strength("move_right") - Input.get_action_strength("move_left"),
 		Input.get_action_strength("move_back") - Input.get_action_strength("move_forward")
 	)
-	var input_vec := _move_input if _move_input.length_squared() > 0.01 else kb_input.limit_length(1.0)
+	var use_joystick: bool = _move_input.length_squared() > 0.0001
+	var input_vec: Vector2 = _move_input if use_joystick else kb_input.limit_length(1.0)
+	var input_mag: float = _move_magnitude if use_joystick else input_vec.length()
 	_sprint_desktop = Input.is_action_pressed("sprint")
 
 	if not is_on_floor():
@@ -460,20 +485,32 @@ func _physics_process(delta: float) -> void:
 
 	rotation.y = yaw
 
-	var basis_yaw := Basis(Vector3.UP, yaw)
-	var move_dir := (basis_yaw * Vector3(input_vec.x, 0.0, input_vec.y))
-	var input_mag := input_vec.length()
+	var basis_yaw: Basis = Basis(Vector3.UP, yaw)
+	var move_dir: Vector3 = basis_yaw * Vector3(input_vec.x, 0.0, input_vec.y)
 
-	var max_speed := WALK_SPEED
+	# Walk vs Run hysteresis band [0.62, 0.70) prevents flickering near threshold
+	if is_crouching or is_aiming or input_mag < MOVE_IDLE_THRESHOLD:
+		_is_running = false
+	elif _sprint_desktop:
+		_is_running = true
+	elif input_mag >= RUN_ENTER_THRESHOLD:
+		_is_running = true
+	elif input_mag <= RUN_EXIT_THRESHOLD:
+		_is_running = false
+
+	var max_speed: float = WALK_SPEED
 	if is_crouching:
 		max_speed = CROUCH_SPEED
 	elif is_aiming:
 		max_speed = WALK_SPEED * 0.68
-	elif input_mag > 0.88 or _sprint_desktop:
+	elif _is_running:
 		max_speed = SPRINT_SPEED
+	elif input_mag >= MOVE_IDLE_THRESHOLD:
+		var walk_t: float = clampf((input_mag - MOVE_IDLE_THRESHOLD) / (0.65 - MOVE_IDLE_THRESHOLD), 0.0, 1.0)
+		max_speed = lerpf(WALK_SPEED * 0.55, WALK_SPEED, walk_t)
 
-	var target_vel := move_dir * max_speed
-	var rate := ACCEL if move_dir.length_squared() > 0.001 else DECEL
+	var target_vel: Vector3 = move_dir.normalized() * max_speed if move_dir.length_squared() > 0.0001 else Vector3.ZERO
+	var rate: float = ACCEL if move_dir.length_squared() > 0.001 else DECEL
 	velocity.x = lerpf(velocity.x, target_vel.x, minf(delta * rate, 1.0))
 	velocity.z = lerpf(velocity.z, target_vel.z, minf(delta * rate, 1.0))
 
@@ -483,17 +520,17 @@ func _physics_process(delta: float) -> void:
 	global_position.z = clampf(global_position.z, -12.0, move_bounds.y)
 
 	# Smooth collision height for crouch
-	var cap := collision_shape.shape as CapsuleShape3D
+	var cap: CapsuleShape3D = collision_shape.shape as CapsuleShape3D
 	if cap != null:
-		var target_h := 1.24 if is_crouching else 1.78
+		var target_h: float = 1.24 if is_crouching else 1.78
 		cap.height = lerpf(cap.height, target_h, minf(delta * 12.0, 1.0))
 		collision_shape.position.y = cap.height * 0.5
 
 	# Third-person shoulder camera with recoil climb + subtle shake
-	var eff_pitch := clampf(pitch + _recoil_pitch_offset, PITCH_MIN, PITCH_MAX)
-	var shake_x := randf_range(-_shake_amount, _shake_amount)
-	var shake_y := randf_range(-_shake_amount, _shake_amount)
-	var target_pivot_y := 1.12 if is_crouching else 1.54
+	var eff_pitch: float = clampf(pitch + _recoil_pitch_offset, PITCH_MIN, PITCH_MAX)
+	var shake_x: float = randf_range(-_shake_amount, _shake_amount)
+	var shake_y: float = randf_range(-_shake_amount, _shake_amount)
+	var target_pivot_y: float = 1.12 if is_crouching else 1.54
 	camera_pivot.position.y = lerpf(camera_pivot.position.y, target_pivot_y, minf(delta * 10.0, 1.0))
 	camera_pivot.rotation.x = eff_pitch + shake_y
 	camera_pivot.rotation.y = shake_x
@@ -507,7 +544,7 @@ func _physics_process(delta: float) -> void:
 	camera.fov = lerpf(camera.fov, target_fov, minf(delta * 12.0, 1.0))
 
 	# Weapon switch update
-	var switch_prog := 0.0
+	var switch_prog: float = 0.0
 	if _switch_timer > 0.0:
 		_switch_timer -= delta
 		switch_prog = 1.0 - clampf(_switch_timer / maxf(_switch_duration, 0.05), 0.0, 1.0)
@@ -516,7 +553,7 @@ func _physics_process(delta: float) -> void:
 			current_weapon_id = _pending_weapon_id
 			soldier.set_equipped_weapon(current_weapon_id)
 			_emit_weapon_and_ammo()
-			var new_wd := WeaponData.get_weapon(current_weapon_id)
+			var new_wd: Dictionary = WeaponData.get_weapon(current_weapon_id)
 			ads_changed.emit(is_aiming, bool(new_wd["has_scope"]))
 		if _switch_timer <= 0.0:
 			_switch_timer = 0.0
@@ -526,15 +563,15 @@ func _physics_process(delta: float) -> void:
 	# Reload update
 	if is_reloading:
 		_reload_timer -= delta
-		var rprog := 1.0 - clampf(_reload_timer / maxf(_reload_duration, 0.05), 0.0, 1.0)
+		var rprog: float = 1.0 - clampf(_reload_timer / maxf(_reload_duration, 0.05), 0.0, 1.0)
 		reload_progress_changed.emit(rprog)
 		if _reload_timer <= 0.0:
 			is_reloading = false
 			var max_mag: int = int(wd["mag_size"])
 			var cur_mag: int = int(_mag_ammo.get(current_weapon_id, 0))
 			var res: int = int(_reserve_ammo.get(current_weapon_id, 0))
-			var needed := max_mag - cur_mag
-			var load_amt := mini(needed, res)
+			var needed: int = max_mag - cur_mag
+			var load_amt: int = mini(needed, res)
 			_mag_ammo[current_weapon_id] = cur_mag + load_amt
 			_reserve_ammo[current_weapon_id] = res - load_amt
 			reload_progress_changed.emit(0.0)
@@ -557,7 +594,7 @@ func _physics_process(delta: float) -> void:
 	if _fire_cooldown > 0.0:
 		_fire_cooldown -= delta
 	var is_auto: bool = bool(wd["auto"])
-	var wants_fire := false
+	var wants_fire: bool = false
 	if not _grenade_aiming and _grenade_throw_anim <= 0.0 and _switch_timer <= 0.0:
 		if is_auto:
 			wants_fire = is_firing_input or (GameManager.auto_fire and _hovering_target)
@@ -576,13 +613,13 @@ func _physics_process(delta: float) -> void:
 	crosshair_spread_changed.emit(_spread)
 
 	# Hide soldier mesh when inside sniper scope
-	var in_sniper_scope := is_aiming and bool(wd["has_scope"])
+	var in_sniper_scope: bool = is_aiming and bool(wd["has_scope"])
 	soldier.visible = not in_sniper_scope
 
 	# Animate soldier character
-	var h_speed := Vector2(velocity.x, velocity.z).length()
-	var local_v := global_transform.basis.inverse() * velocity
-	var rel_prog := (1.0 - clampf(_reload_timer / maxf(_reload_duration, 0.05), 0.0, 1.0)) if is_reloading else 0.0
+	var h_speed: float = Vector2(velocity.x, velocity.z).length()
+	var local_v: Vector3 = global_transform.basis.inverse() * velocity
+	var rel_prog: float = (1.0 - clampf(_reload_timer / maxf(_reload_duration, 0.05), 0.0, 1.0)) if is_reloading else 0.0
 	soldier.animate(
 		delta,
 		clampf(h_speed / SPRINT_SPEED, 0.0, 1.0),
@@ -596,28 +633,30 @@ func _physics_process(delta: float) -> void:
 		switch_prog,
 		_grenade_charge if _grenade_aiming else 0.0,
 		_grenade_throw_anim,
-		active_grenade_type
+		active_grenade_type,
+		input_mag,
+		_is_running
 	)
 
 
 func _update_table_interaction() -> void:
 	if _active_table == null:
-		var node := get_tree().get_first_node_in_group("weapon_tables")
+		var node: Node = get_tree().get_first_node_in_group("weapon_tables")
 		if node is WeaponTable:
-			_active_table = node
+			_active_table = node as WeaponTable
 	if _active_table == null:
 		return
 
-	var look_dir := -camera.global_transform.basis.z
-	var slot_idx := _active_table.get_nearest_slot(global_position + Vector3(0, 1.0, 0), look_dir, 3.25)
+	var look_dir: Vector3 = -camera.global_transform.basis.z
+	var slot_idx: int = _active_table.get_nearest_slot(global_position + Vector3(0.0, 1.0, 0.0), look_dir, 3.25)
 	_active_slot_idx = slot_idx
 	if slot_idx >= 0:
-		var info := _active_table.get_slot_info(slot_idx)
-		var lbl: String = info.get("label", "Interact")
+		var info: Dictionary = _active_table.get_slot_info(slot_idx)
+		var lbl: String = String(info.get("label", "Interact"))
 		if not _last_prompt_visible or lbl != _last_prompt_label:
 			_last_prompt_visible = true
 			_last_prompt_label = lbl
-			interact_prompt_changed.emit(true, lbl, info.get("accent", Color(1.0, 0.84, 0.3)))
+			interact_prompt_changed.emit(true, lbl, info.get("accent", Color(1.0, 0.84, 0.3)) as Color)
 	else:
 		if _last_prompt_visible:
 			_last_prompt_visible = false
@@ -626,19 +665,21 @@ func _update_table_interaction() -> void:
 
 
 func _update_target_hover() -> void:
-	var hit := _raycast_center(0.0, 140.0)
-	var hovering := false
+	var hit: Dictionary = _raycast_center(0.0, 140.0)
+	var hovering: bool = false
 	if not hit.is_empty():
-		var col: Object = hit["collider"]
-		if col != null and (col.is_in_group("targets") or (col.get_parent() != null and col.get_parent().is_in_group("targets"))):
-			hovering = true
+		var col: Object = hit["collider"] as Object
+		if col is Node:
+			var col_node: Node = col as Node
+			if col_node.is_in_group("targets") or (col_node.get_parent() != null and col_node.get_parent().is_in_group("targets")):
+				hovering = true
 	if hovering != _hovering_target:
 		_hovering_target = hovering
 		target_hovered.emit(_hovering_target)
 
 
 func _try_fire() -> void:
-	var wd := WeaponData.get_weapon(current_weapon_id)
+	var wd: Dictionary = WeaponData.get_weapon(current_weapon_id)
 	var cur_mag: int = int(_mag_ammo.get(current_weapon_id, 0))
 	if cur_mag <= 0:
 		SoundFX.play_empty()
@@ -664,34 +705,35 @@ func _try_fire() -> void:
 	var pellets: int = int(wd["pellets"])
 	var max_range: float = float(wd["range"])
 	var score_mult: float = float(wd["score_mult"])
-	var tracer_col: Color = wd["tracer_color"]
+	var tracer_col: Color = wd["tracer_color"] as Color
 	var tracer_w: float = float(wd["tracer_width"])
-	var muzzle_pos := soldier.get_muzzle_world_position()
-	var any_target_hit := false
-	var any_bullseye := false
+	var muzzle_pos: Vector3 = soldier.get_muzzle_world_position()
+	var any_target_hit: bool = false
+	var any_bullseye: bool = false
 
-	for i in range(pellets):
-		var hit := _raycast_center(_spread, max_range)
-		var end_pos := camera.global_position + (-camera.global_transform.basis.z) * minf(max_range, 100.0)
-		var this_hit := false
+	for i: int in range(pellets):
+		var hit: Dictionary = _raycast_center(_spread, max_range)
+		var end_pos: Vector3 = camera.global_position + (-camera.global_transform.basis.z) * minf(max_range, 100.0)
+		var this_hit: bool = false
 
 		if not hit.is_empty():
-			end_pos = hit["position"]
-			var normal: Vector3 = hit["normal"]
-			var col: Object = hit["collider"]
+			end_pos = hit["position"] as Vector3
+			var normal: Vector3 = hit["normal"] as Vector3
+			var col: Object = hit["collider"] as Object
 			var target_node: Node = null
-			if col != null:
-				if col.has_method("on_bullet_hit"):
-					target_node = col
-				elif col.get_parent() != null and col.get_parent().has_method("on_bullet_hit"):
-					target_node = col.get_parent()
+			if col is Node:
+				var col_node: Node = col as Node
+				if col_node.has_method("on_bullet_hit"):
+					target_node = col_node
+				elif col_node.get_parent() != null and col_node.get_parent().has_method("on_bullet_hit"):
+					target_node = col_node.get_parent()
 
 			if target_node != null:
-				var res = target_node.on_bullet_hit(end_pos, normal, score_mult)
-				if res is Dictionary and bool(res.get("hit", false)):
+				var res: Variant = target_node.on_bullet_hit(end_pos, normal, score_mult)
+				if res is Dictionary and bool((res as Dictionary).get("hit", false)):
 					this_hit = true
 					any_target_hit = true
-					if bool(res.get("bullseye", false)):
+					if bool((res as Dictionary).get("bullseye", false)):
 						any_bullseye = true
 					_spawn_impact(end_pos, normal, Color(1.0, 0.85, 0.25), true)
 				else:
@@ -712,15 +754,15 @@ func _try_fire() -> void:
 
 
 func _raycast_center(spread_rad: float, max_dist: float = 140.0) -> Dictionary:
-	var origin := camera.global_position
-	var fwd := -camera.global_transform.basis.z
+	var origin: Vector3 = camera.global_position
+	var fwd: Vector3 = -camera.global_transform.basis.z
 	if spread_rad > 0.0001:
-		var rx := randf_range(-spread_rad, spread_rad)
-		var ry := randf_range(-spread_rad, spread_rad)
+		var rx: float = randf_range(-spread_rad, spread_rad)
+		var ry: float = randf_range(-spread_rad, spread_rad)
 		fwd = (fwd + camera.global_transform.basis.x * rx + camera.global_transform.basis.y * ry).normalized()
-	var to := origin + fwd * max_dist
-	var space := get_world_3d().direct_space_state
-	var q := PhysicsRayQueryParameters3D.create(origin, to)
+	var to: Vector3 = origin + fwd * max_dist
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	var q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(origin, to)
 	q.exclude = [get_rid()]
 	q.collide_with_areas = false
 	q.collide_with_bodies = true
@@ -731,7 +773,7 @@ func _spawn_tracer(from_pos: Vector3, to_pos: Vector3, is_hit: bool, color: Colo
 	var parent: Node = _fx_parent if _fx_parent != null else get_tree().current_scene
 	if parent == null:
 		return
-	var tracer := BulletTracer.new()
+	var tracer: BulletTracer = BulletTracer.new()
 	parent.add_child(tracer)
 	tracer.setup(from_pos, to_pos, is_hit, color, width)
 
@@ -740,6 +782,6 @@ func _spawn_impact(pos: Vector3, normal: Vector3, color: Color, sparks: bool) ->
 	var parent: Node = _fx_parent if _fx_parent != null else get_tree().current_scene
 	if parent == null:
 		return
-	var fx := ImpactFX.new()
+	var fx: ImpactFX = ImpactFX.new()
 	parent.add_child(fx)
 	fx.setup(pos, normal, color, sparks)
