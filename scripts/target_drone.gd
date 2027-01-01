@@ -20,82 +20,110 @@ func _ready() -> void:
 	_time = phase_offset
 
 
+func _on_mode_changed(new_mode: int) -> void:
+	_destroyed = false
+	_respawn_timer = 0.0
+	super._on_mode_changed(new_mode)
+
+
+func _on_round_reset() -> void:
+	_destroyed = false
+	_respawn_timer = 0.0
+	super._on_round_reset()
+
+
 func _build_target() -> void:
 	visual_pivot = Node3D.new()
 	visual_pivot.scale = Vector3.ONE * target_scale
 	add_child(visual_pivot)
 
 	var mat_hull := StandardMaterial3D.new()
-	mat_hull.albedo_color = Color(0.16, 0.20, 0.24)
-	mat_hull.metallic = 0.65
-	mat_hull.roughness = 0.35
+	mat_hull.albedo_color = Color(0.18, 0.21, 0.25)
+	mat_hull.metallic = 0.72
+	mat_hull.roughness = 0.34
 
 	var mat_core := StandardMaterial3D.new()
-	mat_core.albedo_color = Color(1.0, 0.24, 0.18)
+	mat_core.albedo_color = Color(1.0, 0.24, 0.16)
 	mat_core.emission_enabled = true
 	mat_core.emission = Color(1.0, 0.28, 0.16)
-	mat_core.emission_energy_multiplier = 1.2
+	mat_core.emission_energy_multiplier = 1.15
 
-	var mat_ring := StandardMaterial3D.new()
-	mat_ring.albedo_color = Color(0.95, 0.78, 0.22)
-	mat_ring.roughness = 0.4
+	var mat_trim := StandardMaterial3D.new()
+	mat_trim.albedo_color = Color(0.92, 0.74, 0.20)
+	mat_trim.roughness = 0.42
 
 	var mat_rotor := StandardMaterial3D.new()
-	mat_rotor.albedo_color = Color(0.32, 0.88, 1.0, 0.72)
+	mat_rotor.albedo_color = Color(0.32, 0.88, 1.0, 0.58)
 	mat_rotor.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat_rotor.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 
-	# Central body & glowing core
-	var body := MeshInstance3D.new()
-	var bm := SphereMesh.new()
-	bm.radius = 0.36
-	bm.height = 0.42
-	body.mesh = bm
-	body.material_override = mat_hull
-	visual_pivot.add_child(body)
+	# Sculpted fuselage + canopy shell
+	var body := _add_sphere(visual_pivot, 0.38, 0.36, Vector3.ZERO, mat_hull)
+	body.scale = Vector3(1.15, 0.85, 1.25)
 	_flash_meshes.append(body)
 
-	var core := MeshInstance3D.new()
-	var cm := SphereMesh.new()
-	cm.radius = 0.21
-	cm.height = 0.42
-	core.mesh = cm
-	core.position = Vector3(0, 0, 0.22)
-	core.material_override = mat_core
-	visual_pivot.add_child(core)
-	_flash_meshes.append(core)
+	# Forward camera gimbal & glowing optical beacon
+	var gimbal := _add_sphere(visual_pivot, 0.15, 0.28, Vector3(0, -0.06, 0.34), mat_hull)
+	var lens := _add_sphere(visual_pivot, 0.095, 0.18, Vector3(0, -0.06, 0.42), mat_core)
+	_flash_meshes.append(gimbal)
+	_flash_meshes.append(lens)
 
-	# 4 arms + spinning rotors
+	# Landing skids
+	for sx in [-0.28, 0.28]:
+		_add_cyl(visual_pivot, 0.018, 0.018, 0.62, Vector3(sx, -0.28, 0), mat_hull, Vector3(90, 0, 0))
+		_add_cyl(visual_pivot, 0.016, 0.016, 0.24, Vector3(sx, -0.18, 0.16), mat_hull)
+		_add_cyl(visual_pivot, 0.016, 0.016, 0.24, Vector3(sx, -0.18, -0.16), mat_hull)
+
+	# 4 angled arms + shrouded rotor ducts + spinning blades
 	var arm_offsets := [
-		Vector3(0.58, 0.08, 0.42),
-		Vector3(-0.58, 0.08, 0.42),
-		Vector3(0.58, 0.08, -0.42),
-		Vector3(-0.58, 0.08, -0.42),
+		Vector3(0.60, 0.08, 0.44),
+		Vector3(-0.60, 0.08, 0.44),
+		Vector3(0.60, 0.08, -0.44),
+		Vector3(-0.60, 0.08, -0.44),
 	]
 	for off in arm_offsets:
 		var arm := MeshInstance3D.new()
-		var ab := BoxMesh.new()
-		ab.size = Vector3(0.10, 0.06, 0.76)
+		var ab := CylinderMesh.new()
+		ab.top_radius = 0.032
+		ab.bottom_radius = 0.038
+		ab.height = 0.78
+		ab.radial_segments = 12
 		arm.mesh = ab
 		arm.position = off * 0.5
 		arm.look_at_from_position(off * 0.5, off, Vector3.UP)
-		arm.material_override = mat_ring
+		arm.rotate_object_local(Vector3.RIGHT, PI * 0.5)
+		arm.material_override = mat_trim
 		visual_pivot.add_child(arm)
 
+		# Protective shrouded duct ring
+		var duct := MeshInstance3D.new()
+		var tor := TorusMesh.new()
+		tor.inner_radius = 0.28
+		tor.outer_radius = 0.33
+		tor.rings = 20
+		tor.ring_segments = 8
+		duct.mesh = tor
+		duct.position = off + Vector3(0, 0.07, 0)
+		duct.material_override = mat_hull
+		visual_pivot.add_child(duct)
+
 		var rotor := Node3D.new()
-		rotor.position = off + Vector3(0, 0.09, 0)
+		rotor.position = off + Vector3(0, 0.08, 0)
 		visual_pivot.add_child(rotor)
 		var blade := MeshInstance3D.new()
 		var blm := BoxMesh.new()
-		blm.size = Vector3(0.56, 0.015, 0.08)
+		blm.size = Vector3(0.54, 0.014, 0.068)
 		blade.mesh = blm
 		blade.material_override = mat_rotor
 		rotor.add_child(blade)
+		var blade2 := blade.duplicate() as MeshInstance3D
+		blade2.rotation_degrees = Vector3(0, 90, 0)
+		rotor.add_child(blade2)
 		_rotors.append(rotor)
 
 	var col := CollisionShape3D.new()
 	var ss := SphereShape3D.new()
-	ss.radius = 0.72 * target_scale
+	ss.radius = 0.74 * target_scale
 	col.shape = ss
 	add_child(col)
 
@@ -123,7 +151,7 @@ func _process(delta: float) -> void:
 	if visual_pivot != null:
 		visual_pivot.rotation.z = cos(_time) * -0.18
 	for r in _rotors:
-		r.rotation.y += delta * 24.0
+		r.rotation.y += delta * 26.0
 
 	if _flash_timer > 0.0:
 		_flash_timer -= delta
@@ -131,14 +159,24 @@ func _process(delta: float) -> void:
 			_set_flash_emission(false)
 
 
-func on_bullet_hit(_world_hit_pos: Vector3, _world_normal: Vector3) -> bool:
+func on_bullet_hit(_world_hit_pos: Vector3, _world_normal: Vector3, score_mult: float = 1.0) -> Dictionary:
 	if _hidden_by_mode or _destroyed:
-		return false
+		return {"hit": false, "bullseye": false}
 
+	_destroy_drone(int(round(240.0 * score_mult)), "DRONE!")
+	return {"hit": true, "bullseye": true}
+
+
+func on_explosion_hit(_blast_pos: Vector3, _blast_radius: float) -> void:
+	if _hidden_by_mode or _destroyed:
+		return
+	_destroy_drone(280, "FRAG DRONE!")
+
+
+func _destroy_drone(pts: int, label: String) -> void:
 	_destroyed = true
 	_respawn_timer = 2.6
 	visible = false
 	collision_layer = 0
 	collision_mask = 0
-	GameManager.register_hit(240, "DRONE!", Color(0.35, 0.94, 1.0), true, true)
-	return true
+	GameManager.register_hit(pts, label, Color(0.35, 0.94, 1.0), true, true)
