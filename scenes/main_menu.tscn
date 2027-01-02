@@ -1,0 +1,68 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://scripts/main_menu.gd" id="1_menu"]
+[ext_resource type="Script" path="res://scripts/soldier_visual.gd" id="2_soldier"]
+[ext_resource type="PackedScene" path="res://assets/Rifle Idle.fbx" id="3_character"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_lobby"]
+sky_top_color = Color(0.035, 0.048, 0.075, 1)
+sky_horizon_color = Color(0.085, 0.115, 0.165, 1)
+sky_curve = 0.22
+ground_bottom_color = Color(0.024, 0.03, 0.045, 1)
+ground_horizon_color = Color(0.07, 0.095, 0.135, 1)
+ground_curve = 0.14
+sun_angle_max = 12.0
+sun_curve = 0.2
+
+[sub_resource type="Sky" id="Sky_lobby"]
+sky_material = SubResource("ProceduralSkyMaterial_lobby")
+
+[sub_resource type="Environment" id="Environment_lobby"]
+background_mode = 2
+sky = SubResource("Sky_lobby")
+ambient_light_source = 3
+ambient_light_color = Color(0.32, 0.39, 0.5, 1)
+ambient_light_sky_contribution = 0.45
+ambient_light_energy = 0.58
+tonemap_mode = 3
+tonemap_exposure = 1.08
+tonemap_white = 1.25
+fog_enabled = true
+fog_light_color = Color(0.075, 0.1, 0.14, 1)
+fog_density = 0.034
+
+[node name="MainMenu" type="Node3D"]
+script = ExtResource("1_menu")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_lobby")
+
+[node name="KeyLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.766044, -0.357212, 0.534522, 0, 0.83147, 0.55557, -0.642788, -0.425591, 0.636943, -2.5, 5.2, 3.8)
+light_color = Color(1, 0.94, 0.84, 1)
+light_energy = 1.5
+shadow_enabled = true
+shadow_bias = 0.03
+shadow_normal_bias = 1.0
+shadow_opacity = 0.72
+shadow_blur = 1.5
+directional_shadow_mode = 0
+directional_shadow_max_distance = 12.0
+
+[node name="HeroStage" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.85, 0, 0)
+
+[node name="SoldierVisual" type="Node3D" parent="HeroStage"]
+transform = Transform3D(-0.913545, 0, 0.406737, 0, 1, 0, -0.406737, 0, -0.913545, 0, 0.24, 0)
+script = ExtResource("2_soldier")
+lobby_idle_only = true
+
+[node name="CharacterModel" parent="HeroStage/SoldierVisual" instance=ExtResource("3_character")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0, 0)
+
+[node name="Camera3D" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.996195, 0.0871557, 0, -0.0871557, 0.996195, 0.05, 1.48, 3.6)
+current = true
+fov = 44.0
+near = 0.1
+far = 80.0

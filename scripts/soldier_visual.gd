@@ -23,6 +23,8 @@ const GRENADE_FALLBACK_LENGTH: float = 3.2
 const GRENADE_RELEASE_FRAC: float = 0.54
 const GRENADE_HIDE_WEAPON_TIME: float = 2.2
 
+@export var lobby_idle_only: bool = false
+
 var character_model: Node3D
 var skeleton: Skeleton3D
 var anim_player: AnimationPlayer
@@ -133,6 +135,11 @@ func _setup_animations() -> void:
 	if idle_src != null:
 		var idle_copy: Animation = _remap_animation_to_skeleton(idle_src, skel_rel_path, skeleton, true)
 		_store_animation(lib, "idle", idle_copy)
+
+	if lobby_idle_only and _loaded_anims.has("idle"):
+		anim_player.playback_default_blend_time = 0.16
+		anim_player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
+		return
 
 	# Extract all remaining Mixamo animations (and idle fallback if needed)
 	for anim_key_var: Variant in ANIM_FILES.keys():
