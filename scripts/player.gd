@@ -11,6 +11,7 @@ signal crosshair_spread_changed(spread: float)
 signal hitmarker_triggered(is_bullseye: bool)
 signal target_hovered(hovered: bool)
 signal interact_prompt_changed(visible: bool, label: String, accent: Color)
+signal nearby_loot_changed(items: Array[Dictionary])
 
 const WALK_SPEED: float = 5.6
 const SPRINT_SPEED: float = 8.1
@@ -88,6 +89,8 @@ var _active_table: WeaponTable = null
 var _active_slot_idx: int = -1
 var _last_prompt_label: String = ""
 var _last_prompt_visible: bool = false
+var _loot_drawer_open: bool = false
+var _footstep_timer: float = 0.0
 
 @onready var collision_shape: CollisionShape3D = $CollisionShape3D
 @onready var soldier: SoldierVisual = $SoldierVisual
@@ -284,12 +287,16 @@ func trigger_jump() -> void:
 
 
 func trigger_reload() -> void:
+	start_reload()
+
+
+func start_reload() -> bool:
 	var wd: Dictionary = WeaponData.get_weapon(current_weapon_id)
 	var max_mag: int = int(wd["mag_size"])
 	var cur_mag: int = int(_mag_ammo.get(current_weapon_id, 0))
 	var res: int = int(_reserve_ammo.get(current_weapon_id, 0))
 	if is_reloading or _switch_timer > 0.0 or _grenade_throwing or _grenade_aiming or cur_mag >= max_mag:
-		return
+		return false
 	if res <= 0:
 		# Allow infinite range refill if player empties reserve far from table
 		_reserve_ammo[current_weapon_id] = int(wd["reserve_max"])
@@ -299,7 +306,9 @@ func trigger_reload() -> void:
 	SoundFX.play_reload(current_weapon_id)
 	if soldier != null:
 		soldier.trigger_reload_anim(_reload_duration, is_crouching)
+	reload_progress_changed.emit(0.002)
 	ammo_changed.emit(cur_mag, int(_reserve_ammo[current_weapon_id]), max_mag, true)
+	return true
 
 
 func equip_weapon(weapon_id: int) -> void:
@@ -445,10 +454,15 @@ func cancel_grenade_aim() -> void:
 func interact_with_table() -> void:
 	if _active_table == null or _active_slot_idx < 0:
 		return
-	var info: Dictionary = _active_table.get_slot_info(_active_slot_idx)
+	pickup_table_slot(_active_slot_idx)
+
+
+func pickup_table_slot(slot_idx: int) -> void:
+	if _active_table == null or slot_idx < 0:
+		return
+	var info: Dictionary = _active_table.get_slot_info(slot_idx)
 	if info.is_empty():
 		return
-	SoundFX.play_pickup()
 	if String(info["kind"]) == "weapon":
 		var wid: int = int(info["item_id"])
 		var wd: Dictionary = WeaponData.get_weapon(wid)
@@ -460,6 +474,7 @@ func interact_with_table() -> void:
 				soldier.cancel_reload_anim()
 			reload_progress_changed.emit(0.0)
 			_emit_weapon_and_ammo()
+			SoundFX.play_weapon_switch()
 			GameManager.notify("Ammo Refilled: %s" % String(wd["name"]), wd["accent"] as Color)
 		else:
 			equip_weapon(wid)
@@ -470,6 +485,7 @@ func interact_with_table() -> void:
 		grenade_counts[gt] = int(gd["max_carry"])
 		active_grenade_type = gt
 		grenade_changed.emit(active_grenade_type, int(grenade_counts[WeaponData.GrenadeType.FRAG]), int(grenade_counts[WeaponData.GrenadeType.SMOKE]))
+		SoundFX.play_weapon_switch()
 		GameManager.notify("Restocked: %s (x%d)" % [String(gd["name"]), int(grenade_counts[gt])], gd["accent"] as Color)
 
 
@@ -503,7 +519,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_desktop_mouse_captured = not _desktop_mouse_captured
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if _desktop_mouse_captured else Input.MOUSE_MODE_VISIBLE
 			KEY_R:
-				trigger_reload()
+				start_reload()
 			KEY_C:
 				toggle_crouch()
 			KEY_SPACE:
@@ -725,10 +741,29 @@ func _physics_process(delta: float) -> void:
 	var in_sniper_scope: bool = is_aiming and bool(wd["has_scope"])
 	soldier.visible = not in_sniper_scope
 
-	# Animate soldier character
+	# Rhythmic surface-aware footstep SFX synced to grounded horizontal velocity
 	var h_speed: float = Vector2(velocity.x, velocity.z).length()
+	if is_on_floor() and h_speed > 0.45 and not crouch_locked:
+		var step_interval: float = 0.44
+		if is_crouching:
+			step_interval = 0.58
+		elif _is_running:
+			step_interval = 0.30
+		elif in_combat_stance:
+			step_interval = 0.48
+		else:
+			step_interval = clampf(0.50 - (h_speed / WALK_SPEED) * 0.10, 0.36, 0.54)
+		_footstep_timer -= delta
+		if _footstep_timer <= 0.0:
+			var on_concrete: bool = (global_position.z >= 3.0 and absf(global_position.x) <= 24.0)
+			SoundFX.play_footstep(on_concrete, _is_running, is_crouching)
+			_footstep_timer = step_interval
+	else:
+		_footstep_timer = minf(_footstep_timer, 0.08)
+
+	# Animate soldier character
 	var local_v: Vector3 = soldier.global_transform.basis.inverse() * velocity
-	var rel_prog: float = (1.0 - clampf(_reload_timer / maxf(_reload_duration, 0.05), 0.0, 1.0)) if is_reloading else 0.0
+	var rel_prog: float = clampf(1.0 - (_reload_timer / maxf(_reload_duration, 0.05)), 0.002, 1.0) if is_reloading else 0.0
 	soldier.animate(
 		delta,
 		clampf(h_speed / SPRINT_SPEED, 0.0, 1.0),
@@ -758,7 +793,7 @@ func _update_table_interaction() -> void:
 		return
 
 	var look_dir: Vector3 = -camera.global_transform.basis.z
-	var slot_idx: int = _active_table.get_nearest_slot(global_position + Vector3(0.0, 1.0, 0.0), look_dir, 3.25)
+	var slot_idx: int = _active_table.get_nearest_slot(global_position + Vector3(0.0, 1.0, 0.0), look_dir, 3.6)
 	_active_slot_idx = slot_idx
 	if slot_idx >= 0:
 		var info: Dictionary = _active_table.get_slot_info(slot_idx)
@@ -772,6 +807,12 @@ func _update_table_interaction() -> void:
 			_last_prompt_visible = false
 			_last_prompt_label = ""
 			interact_prompt_changed.emit(false, "", Color.WHITE)
+
+	var nearby_items: Array[Dictionary] = _active_table.get_nearby_slots(global_position + Vector3(0.0, 1.0, 0.0), 4.6)
+	var is_near: bool = not nearby_items.is_empty()
+	if is_near != _loot_drawer_open:
+		_loot_drawer_open = is_near
+		nearby_loot_changed.emit(nearby_items)
 
 
 func _update_target_hover() -> void:
@@ -794,7 +835,7 @@ func _try_fire() -> void:
 	if cur_mag <= 0:
 		SoundFX.play_empty()
 		_fire_cooldown = 0.25
-		trigger_reload()
+		start_reload()
 		return
 
 	cur_mag -= 1
@@ -835,7 +876,7 @@ func _try_fire() -> void:
 			var blast_r: float = float(wd.get("blast_radius", 6.8))
 			proj.launch_launcher_round(muzzle_pos + launch_dir * 0.22, launch_dir * launch_speed + velocity * 0.15, blast_r)
 		if cur_mag == 0:
-			trigger_reload()
+			start_reload()
 		return
 
 	var any_target_hit: bool = false
@@ -880,7 +921,7 @@ func _try_fire() -> void:
 		GameManager.register_miss()
 
 	if cur_mag == 0:
-		trigger_reload()
+		start_reload()
 
 
 func _raycast_center(spread_rad: float, max_dist: float = 140.0) -> Dictionary:

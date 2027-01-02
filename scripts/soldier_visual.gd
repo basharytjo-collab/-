@@ -547,7 +547,7 @@ func _build_weapon_rig() -> void:
 	var fmat: StandardMaterial3D = StandardMaterial3D.new()
 	fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	fmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	fmat.albedo_color = Color(1.0, 0.84, 0.34, 0.92)
+	fmat.albedo_color = Color(2.2, 1.5, 0.52, 0.94)
 	fmat.cull_mode = BaseMaterial3D.CULL_DISABLED
 
 	for deg: float in [0.0, 90.0]:
@@ -1011,7 +1011,7 @@ func animate(
 		if _fire_anim_timer <= 0.0 and (_one_shot_anim == "fire" or _one_shot_anim == "pistol_fire"):
 			_one_shot_anim = ""
 
-	if not _is_reloading and _reload_anim_active:
+	if not _is_reloading and _reload_anim_active and _reload_elapsed > 0.02:
 		cancel_reload_anim()
 
 	if _using_anim_tree and anim_tree != null:

@@ -606,6 +606,32 @@ func clear_highlight() -> void:
 	_highlighted_idx = -1
 
 
+func get_nearby_slots(world_pos: Vector3, max_dist: float = 4.6) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var table_origin: Vector3 = global_position
+	var flat_dist: float = Vector2(world_pos.x - table_origin.x, world_pos.z - table_origin.z).length()
+	if flat_dist > max_dist + 1.4:
+		return result
+	var any_in_range: bool = false
+	for i: int in range(slots.size()):
+		var sp: Vector3 = to_global(slots[i]["local_pos"] as Vector3)
+		if world_pos.distance_to(sp) <= max_dist:
+			any_in_range = true
+			break
+	if not any_in_range:
+		return result
+	for i: int in range(slots.size()):
+		var s: Dictionary = slots[i]
+		result.append({
+			"slot_idx": i,
+			"kind": String(s["kind"]),
+			"item_id": int(s["item_id"]),
+			"label": String(s["label"]),
+			"accent": s["accent"] as Color,
+		})
+	return result
+
+
 func get_slot_info(idx: int) -> Dictionary:
 	if idx >= 0 and idx < slots.size():
 		return slots[idx]

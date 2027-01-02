@@ -18,12 +18,19 @@ var weapon_name_label: Label
 var frag_btn: Button
 var smoke_btn: Button
 var weapon_quick_btns: Dictionary = {}
+var _weapon_quick_icons: Dictionary = {}
+var _frag_icon: WeaponIcon
+var _smoke_icon: WeaponIcon
 var mode_btn: Button
 var popup_label: Label
 var toast_label: Label
 var reload_bar: ProgressBar
 var interact_banner: PanelContainer
 var interact_label: Label
+var loot_drawer: PanelContainer
+var loot_list_row: HBoxContainer
+var _loot_cards: Dictionary = {}
+var _loot_tween: Tween = null
 
 # Action buttons (all customizable in HUD editor!)
 var btn_fire: Control
@@ -35,6 +42,7 @@ var btn_grenade: Button
 var btn_switch: Button
 var btn_use: Button
 var btn_settings: Button
+var btn_mute: Button
 
 # Vector icons attached to action buttons
 var _icon_aim: TacticalIcon
@@ -44,6 +52,7 @@ var _icon_crouch: TacticalIcon
 var _icon_grenade: TacticalIcon
 var _icon_switch: TacticalIcon
 var _icon_settings: TacticalIcon
+var _icon_mute: TacticalIcon
 var _switch_tween: Tween = null
 var _slot_tween: Tween = null
 
@@ -148,6 +157,10 @@ class TacticalIcon extends Control:
 				_draw_switch_icon(c, s, col, sh)
 			"settings":
 				_draw_settings_icon(c, s, col, sh)
+			"audio":
+				_draw_audio_icon(c, s, col, sh, false)
+			"audio_muted":
+				_draw_audio_icon(c, s, col, sh, true)
 
 	func _draw_aim_icon(c: Vector2, s: float, col: Color, sh: Color) -> void:
 		var r: float = s * 0.50
@@ -405,6 +418,36 @@ class TacticalIcon extends Control:
 		draw_circle(c, r_hole, Color(0.09, 0.13, 0.18, 0.96))
 		draw_arc(c, r_hole, 0.0, TAU, 20, col, 1.8, true)
 
+	func _draw_audio_icon(c: Vector2, s: float, col: Color, sh: Color, is_muted: bool) -> void:
+		var off: Vector2 = Vector2(0.0, 1.0)
+		var pts: PackedVector2Array = PackedVector2Array([
+			c + Vector2(-s * 0.44, -s * 0.18),
+			c + Vector2(-s * 0.18, -s * 0.18),
+			c + Vector2(s * 0.08, -s * 0.42),
+			c + Vector2(s * 0.08, s * 0.42),
+			c + Vector2(-s * 0.18, s * 0.18),
+			c + Vector2(-s * 0.44, s * 0.18),
+		])
+		var pts_sh: PackedVector2Array = PackedVector2Array()
+		for p: Vector2 in pts:
+			pts_sh.append(p + off)
+		draw_colored_polygon(pts_sh, sh)
+		draw_colored_polygon(pts, col)
+		if is_muted:
+			var a: Vector2 = c + Vector2(s * 0.20, -s * 0.24)
+			var b: Vector2 = c + Vector2(s * 0.56, s * 0.24)
+			var d: Vector2 = c + Vector2(s * 0.56, -s * 0.24)
+			var e: Vector2 = c + Vector2(s * 0.20, s * 0.24)
+			draw_line(a + off, b + off, sh, 4.0)
+			draw_line(d + off, e + off, sh, 4.0)
+			draw_line(a, b, Color(1.0, 0.36, 0.28, 0.98), 2.8)
+			draw_line(d, e, Color(1.0, 0.36, 0.28, 0.98), 2.8)
+		else:
+			draw_arc(c + Vector2(s * 0.08, 0.0) + off, s * 0.28, -0.78, 0.78, 12, sh, 3.4, true)
+			draw_arc(c + Vector2(s * 0.08, 0.0), s * 0.28, -0.78, 0.78, 12, accent_color, 2.2, true)
+			draw_arc(c + Vector2(s * 0.08, 0.0) + off, s * 0.48, -0.72, 0.72, 14, sh, 3.0, true)
+			draw_arc(c + Vector2(s * 0.08, 0.0), s * 0.48, -0.72, 0.72, 14, Color(accent_color.r, accent_color.g, accent_color.b, 0.75), 1.9, true)
+
 const CONTROL_LABELS: Dictionary = {
 	"joystick": "JOYSTICK",
 	"fire": "FIRE",
@@ -444,6 +487,7 @@ func _ready() -> void:
 		player.hitmarker_triggered.connect(_on_hitmarker)
 		player.target_hovered.connect(_on_target_hovered)
 		player.interact_prompt_changed.connect(_on_interact_prompt_changed)
+		player.nearby_loot_changed.connect(_on_nearby_loot_changed)
 
 	GameManager.stats_changed.connect(_refresh_stats)
 	GameManager.target_scored.connect(_on_target_scored)
@@ -493,7 +537,7 @@ func _init_cached_styles() -> void:
 		var wid: int = int(wid_var)
 		var wd: Dictionary = WeaponData.get_weapon(wid)
 		var acc: Color = wd["accent"] as Color
-		_sb_weapon_on[wid] = _make_style(Color(acc.r * 0.42, acc.g * 0.42, acc.b * 0.42, 0.94), acc, 2, 8)
+		_sb_weapon_on[wid] = _make_style(Color(acc.r * 0.36, acc.g * 0.34, acc.b * 0.28, 0.95), Color(1.0, 0.84, 0.28, 1.0), 2, 10)
 
 
 func _attach_icon(btn: Button, itype: String, icon_col: Color, accent_col: Color) -> TacticalIcon:
@@ -598,7 +642,10 @@ func _register_default_layout() -> void:
 		stats_right = stats_box.position.x + ssz.x
 	var set_x: float = maxf(vp.x - set_sz.x - 18.0, stats_right + 12.0)
 	var set_y: float = 16.0
-	var mode_x: float = set_x - mode_sz.x - 12.0
+	if btn_mute != null:
+		btn_mute.position = Vector2(maxf(set_x - btn_mute.size.x - 8.0, stats_right + 8.0), set_y)
+	var left_anchor_x: float = btn_mute.position.x if btn_mute != null else set_x
+	var mode_x: float = left_anchor_x - mode_sz.x - 10.0
 	var mode_y: float = 16.0
 	if mode_x < stats_right + 12.0:
 		mode_x = maxf(vp.x - mode_sz.x - 18.0, 4.0)
@@ -658,6 +705,11 @@ func _apply_hud_layout(layout: Dictionary) -> void:
 				pos.y = clampf(def_pos.y, 4.0, maxf(vp.y - eff_size.y - 4.0, 4.0))
 		ctrl.position = pos
 		ctrl.modulate.a = op
+	if btn_mute != null and btn_settings != null:
+		var mute_w: float = btn_mute.size.x
+		var mx: float = maxf(btn_settings.position.x - mute_w - 8.0, stats_rect.end.x + 8.0)
+		var my: float = btn_settings.position.y
+		btn_mute.position = Vector2(clampf(mx, 4.0, maxf(vp.x - mute_w - 4.0, 4.0)), clampf(my, 4.0, maxf(vp.y - btn_mute.size.y - 4.0, 4.0)))
 
 
 func _input(event: InputEvent) -> void:
@@ -701,6 +753,10 @@ func _input(event: InputEvent) -> void:
 				if _is_inside_control(wb, event.position, 4.0):
 					return
 			if _is_inside_control(frag_btn, event.position, 4.0) or _is_inside_control(smoke_btn, event.position, 4.0):
+				return
+			if _is_inside_control(btn_mute, event.position, 6.0):
+				return
+			if _is_inside_control(loot_drawer, event.position, 4.0):
 				return
 
 			# Free screen drag anywhere outside the joystick/buttons orbits camera
@@ -884,6 +940,22 @@ func _build_ui() -> void:
 	root.add_child(btn_settings)
 	_custom_controls["set"] = btn_settings
 
+	btn_mute = Button.new()
+	btn_mute.text = ""
+	btn_mute.custom_minimum_size = Vector2(50, 46)
+	btn_mute.size = Vector2(50, 46)
+	btn_mute.position = Vector2(1148, 16)
+	_style_tactical_btn(btn_mute, Color(0.09, 0.13, 0.18, 0.78), Color(0.75, 0.84, 0.94, 0.58), 12)
+	_icon_mute = _attach_icon(btn_mute, "audio_muted" if SoundFX.muted else "audio", Color(0.92, 0.96, 1.0, 0.96), Color(1.0, 0.84, 0.30, 0.98))
+	btn_mute.pressed.connect(func() -> void:
+		var next_muted: bool = not SoundFX.muted
+		GameManager.set_muted(next_muted)
+		_refresh_mute_icon()
+		if not next_muted:
+			SoundFX.play_beep()
+	)
+	root.add_child(btn_mute)
+
 	# --- CENTER CROSSHAIR, RELOAD BAR, POPUP, TOAST ---
 	crosshair = Crosshair.new()
 	crosshair.set_anchors_preset(Control.PRESET_CENTER)
@@ -932,39 +1004,63 @@ func _build_ui() -> void:
 	toast_label.visible = false
 	root.add_child(toast_label)
 
-	# --- INTERACTION PROMPT BANNER (shown near Armory Table) ---
+	# --- INTERACTION PROMPT BANNER (kept hidden; replaced by Battle-Royale loot card drawer) ---
 	interact_banner = PanelContainer.new()
-	interact_banner.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	interact_banner.offset_left = -170
-	interact_banner.offset_right = 170
-	interact_banner.offset_top = -246
-	interact_banner.offset_bottom = -208
-	var ib_sb: StyleBoxFlat = _make_style(Color(0.06, 0.09, 0.14, 0.84), Color(1.0, 0.82, 0.24, 0.90), 2, 10)
-	ib_sb.content_margin_left = 14
-	ib_sb.content_margin_right = 14
-	interact_banner.add_theme_stylebox_override("panel", ib_sb)
 	interact_banner.visible = false
 	interact_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(interact_banner)
-
 	interact_label = Label.new()
-	interact_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	interact_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	interact_label.add_theme_font_size_override("font_size", 15)
-	interact_label.add_theme_color_override("font_color", Color(1.0, 0.90, 0.42))
 	interact_banner.add_child(interact_label)
 
-	# --- BOTTOM CENTER WEAPON / AMMO / GRENADE STRIP ---
+	# --- BATTLE-ROYALE STYLE ARMORY LOOT PICKUP DRAWER (Tap-to-Equip) ---
+	loot_drawer = PanelContainer.new()
+	loot_drawer.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	loot_drawer.offset_left = -286
+	loot_drawer.offset_right = 286
+	loot_drawer.offset_top = -224
+	loot_drawer.offset_bottom = -108
+	var ld_sb: StyleBoxFlat = _make_style(Color(0.05, 0.08, 0.12, 0.88), Color(1.0, 0.82, 0.28, 0.78), 2, 14)
+	ld_sb.content_margin_left = 10
+	ld_sb.content_margin_right = 10
+	ld_sb.content_margin_top = 6
+	ld_sb.content_margin_bottom = 8
+	loot_drawer.add_theme_stylebox_override("panel", ld_sb)
+	loot_drawer.visible = false
+	loot_drawer.modulate.a = 0.0
+	root.add_child(loot_drawer)
+
+	var ld_vb: VBoxContainer = VBoxContainer.new()
+	ld_vb.add_theme_constant_override("separation", 4)
+	loot_drawer.add_child(ld_vb)
+
+	var ld_hdr: Label = Label.new()
+	ld_hdr.text = "ARMORY  •  TAP TO EQUIP"
+	ld_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ld_hdr.add_theme_font_size_override("font_size", 11)
+	ld_hdr.add_theme_color_override("font_color", Color(1.0, 0.86, 0.36, 0.96))
+	ld_vb.add_child(ld_hdr)
+
+	var ld_scroll: ScrollContainer = ScrollContainer.new()
+	ld_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	ld_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	ld_scroll.custom_minimum_size = Vector2(0, 82)
+	ld_vb.add_child(ld_scroll)
+
+	loot_list_row = HBoxContainer.new()
+	loot_list_row.add_theme_constant_override("separation", 8)
+	ld_scroll.add_child(loot_list_row)
+
+	# --- BOTTOM CENTER WEAPON SILHOUETTE / AMMO / THROWABLE STRIP ---
 	var bottom_bar: PanelContainer = PanelContainer.new()
 	bottom_bar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	bottom_bar.offset_left = -238
-	bottom_bar.offset_right = 238
-	bottom_bar.offset_top = -88
+	bottom_bar.offset_left = -286
+	bottom_bar.offset_right = 286
+	bottom_bar.offset_top = -98
 	bottom_bar.offset_bottom = -12
-	var bb_sb: StyleBoxFlat = _make_style(Color(0.06, 0.09, 0.13, 0.78), Color(0.84, 0.88, 0.94, 0.36), 1, 12)
-	bb_sb.content_margin_left = 12
-	bb_sb.content_margin_right = 12
-	bb_sb.content_margin_top = 6
+	var bb_sb: StyleBoxFlat = _make_style(Color(0.05, 0.08, 0.12, 0.82), Color(0.84, 0.88, 0.94, 0.30), 1, 14)
+	bb_sb.content_margin_left = 10
+	bb_sb.content_margin_right = 10
+	bb_sb.content_margin_top = 5
 	bb_sb.content_margin_bottom = 6
 	bottom_bar.add_theme_stylebox_override("panel", bb_sb)
 	root.add_child(bottom_bar)
@@ -974,7 +1070,7 @@ func _build_ui() -> void:
 	bottom_bar.add_child(bvb)
 
 	var info_row: HBoxContainer = HBoxContainer.new()
-	info_row.add_theme_constant_override("separation", 10)
+	info_row.add_theme_constant_override("separation", 12)
 	info_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	bvb.add_child(info_row)
 
@@ -999,35 +1095,48 @@ func _build_ui() -> void:
 		var wid: int = int(wid_var)
 		var wd: Dictionary = WeaponData.get_weapon(wid)
 		var qb: Button = Button.new()
-		qb.text = String(wd["short"])
-		qb.custom_minimum_size = Vector2(50, 30)
-		qb.pivot_offset = Vector2(25.0, 15.0)
-		qb.add_theme_font_size_override("font_size", 12)
-		_style_tactical_btn(qb, Color(0.11, 0.15, 0.21, 0.82), Color(0.65, 0.74, 0.86, 0.45), 8)
-		qb.pressed.connect(func():
+		qb.text = ""
+		qb.custom_minimum_size = Vector2(82, 42)
+		qb.size = Vector2(82, 42)
+		qb.pivot_offset = Vector2(41.0, 21.0)
+		_style_tactical_btn(qb, Color(0.10, 0.14, 0.20, 0.84), Color(0.58, 0.68, 0.82, 0.42), 10)
+		var wicon: WeaponIcon = WeaponIcon.new()
+		wicon.set_anchors_preset(Control.PRESET_FULL_RECT)
+		wicon.configure_weapon(wid, Color(0.86, 0.91, 0.98, 0.92), wd["accent"] as Color)
+		qb.add_child(wicon)
+		qb.pressed.connect(func() -> void:
 			if player != null:
 				player.equip_weapon(wid)
 		)
 		quick_row.add_child(qb)
 		weapon_quick_btns[wid] = qb
+		_weapon_quick_icons[wid] = wicon
 
 	frag_btn = Button.new()
-	frag_btn.text = "F:3"
-	frag_btn.custom_minimum_size = Vector2(54, 30)
-	frag_btn.add_theme_font_size_override("font_size", 12)
-	_style_tactical_btn(frag_btn, Color(0.32, 0.16, 0.12, 0.88), Color(0.96, 0.48, 0.24, 0.85), 8)
-	frag_btn.pressed.connect(func():
+	frag_btn.text = ""
+	frag_btn.custom_minimum_size = Vector2(54, 42)
+	frag_btn.size = Vector2(54, 42)
+	_style_tactical_btn(frag_btn, Color(0.32, 0.16, 0.12, 0.88), Color(0.96, 0.48, 0.24, 0.85), 10)
+	_frag_icon = WeaponIcon.new()
+	_frag_icon.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_frag_icon.configure_grenade(WeaponData.GrenadeType.FRAG, Color(0.96, 0.94, 0.90, 0.95), Color(1.0, 0.56, 0.24, 0.98), 3)
+	frag_btn.add_child(_frag_icon)
+	frag_btn.pressed.connect(func() -> void:
 		if player != null and player.active_grenade_type != WeaponData.GrenadeType.FRAG:
 			player.toggle_grenade_type()
 	)
 	quick_row.add_child(frag_btn)
 
 	smoke_btn = Button.new()
-	smoke_btn.text = "S:3"
-	smoke_btn.custom_minimum_size = Vector2(54, 30)
-	smoke_btn.add_theme_font_size_override("font_size", 12)
-	_style_tactical_btn(smoke_btn, Color(0.14, 0.22, 0.28, 0.85), Color(0.65, 0.84, 0.96, 0.65), 8)
-	smoke_btn.pressed.connect(func():
+	smoke_btn.text = ""
+	smoke_btn.custom_minimum_size = Vector2(54, 42)
+	smoke_btn.size = Vector2(54, 42)
+	_style_tactical_btn(smoke_btn, Color(0.14, 0.22, 0.28, 0.85), Color(0.65, 0.84, 0.96, 0.65), 10)
+	_smoke_icon = WeaponIcon.new()
+	_smoke_icon.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_smoke_icon.configure_grenade(WeaponData.GrenadeType.SMOKE, Color(0.94, 0.97, 1.0, 0.95), Color(0.56, 0.86, 1.0, 0.98), 3)
+	smoke_btn.add_child(_smoke_icon)
+	smoke_btn.pressed.connect(func() -> void:
 		if player != null and player.active_grenade_type != WeaponData.GrenadeType.SMOKE:
 			player.toggle_grenade_type()
 	)
@@ -1768,8 +1877,8 @@ func _apply_graphics_settings() -> void:
 				sun.shadow_blur = 1.2
 			GameManager.GraphicsPreset.HIGH:
 				sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-				sun.directional_shadow_max_distance = 82.0
-				sun.shadow_blur = 1.6
+				sun.directional_shadow_max_distance = 86.0
+				sun.shadow_blur = 1.8
 			GameManager.GraphicsPreset.ULTRA:
 				sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 				sun.directional_shadow_max_distance = 98.0
@@ -1779,7 +1888,8 @@ func _apply_graphics_settings() -> void:
 	if world_env != null and world_env.environment != null:
 		var env: Environment = world_env.environment
 		env.fog_enabled = (GameManager.graphics_preset >= GameManager.GraphicsPreset.MEDIUM)
-		env.tonemap_exposure = 0.90
+		env.glow_enabled = (GameManager.graphics_preset >= GameManager.GraphicsPreset.MEDIUM)
+		env.tonemap_exposure = 0.88
 
 
 func _on_mode_btn_pressed() -> void:
@@ -1825,6 +1935,7 @@ func _refresh_settings_ui() -> void:
 	chk_aim_assist.set_pressed_no_signal(GameManager.aim_assist)
 	chk_auto_fire.set_pressed_no_signal(GameManager.auto_fire)
 	chk_mute.set_pressed_no_signal(SoundFX.muted)
+	_refresh_mute_icon()
 	chk_shadows.set_pressed_no_signal(GameManager.shadows_enabled)
 
 	for i in _preset_btns.keys():
@@ -1835,8 +1946,18 @@ func _refresh_settings_ui() -> void:
 		_apply_btn_style(_fps_btns[cap], _sb_tab_on if cap == GameManager.fps_cap else _sb_tab_off)
 
 
+func _refresh_mute_icon() -> void:
+	if _icon_mute != null:
+		_icon_mute.configure(
+			"audio_muted" if SoundFX.muted else "audio",
+			Color(0.92, 0.96, 1.0, 0.96),
+			Color(1.0, 0.84, 0.30, 0.98)
+		)
+
+
 func _on_weapon_changed(weapon_id: int, weapon_data: Dictionary) -> void:
 	_apply_weapon_hud_selection(weapon_id, weapon_data, true)
+	_refresh_loot_card_states()
 
 
 func _set_switch_flip_phase(val: float) -> void:
@@ -1861,19 +1982,24 @@ func _apply_weapon_hud_selection(weapon_id: int, weapon_data: Dictionary, animat
 	for wid_var: Variant in weapon_quick_btns.keys():
 		var wid: int = int(wid_var)
 		var qb: Button = weapon_quick_btns[wid] as Button
+		var wicon: WeaponIcon = _weapon_quick_icons.get(wid, null) as WeaponIcon
+		var wd_i: Dictionary = WeaponData.get_weapon(wid)
+		var acc_i: Color = wd_i["accent"] as Color
 		var is_sel: bool = (wid == weapon_id)
 		var active_sb: StyleBoxFlat = _sb_weapon_on.get(wid, _sb_tab_on) as StyleBoxFlat
 		_apply_btn_style(qb, active_sb if is_sel else _sb_tab_off)
 		qb.pivot_offset = qb.size * 0.5
 		if is_sel:
-			qb.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
+			if wicon != null:
+				wicon.configure_weapon(wid, Color(1.0, 0.99, 0.94, 1.0), Color(1.0, 0.86, 0.28, 1.0))
 			if animate_fx:
-				qb.scale = Vector2(1.14, 1.14)
-				_slot_tween.tween_property(qb, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+				qb.scale = Vector2(1.12, 1.12)
+				_slot_tween.tween_property(qb, "scale", Vector2(1.05, 1.05), 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 			else:
-				qb.scale = Vector2.ONE
+				qb.scale = Vector2(1.05, 1.05)
 		else:
-			qb.add_theme_color_override("font_color", Color(0.76, 0.82, 0.90))
+			if wicon != null:
+				wicon.configure_weapon(wid, Color(0.76, 0.82, 0.90, 0.84), Color(acc_i.r, acc_i.g, acc_i.b, 0.72))
 			qb.scale = Vector2.ONE
 
 	if _icon_switch != null:
@@ -1890,15 +2016,18 @@ func _apply_weapon_hud_selection(weapon_id: int, weapon_data: Dictionary, animat
 
 
 func _on_grenade_changed(active_type: int, frag_count: int, smoke_count: int) -> void:
-	frag_btn.text = "F:%d" % frag_count
-	smoke_btn.text = "S:%d" % smoke_count
 	var is_frag: bool = (active_type == WeaponData.GrenadeType.FRAG)
 	if is_frag:
-		_style_tactical_btn(frag_btn, Color(0.76, 0.30, 0.14, 0.96), Color(1.0, 0.84, 0.32, 0.98), 8)
-		_style_tactical_btn(smoke_btn, Color(0.14, 0.20, 0.26, 0.80), Color(0.58, 0.78, 0.92, 0.45), 8)
+		_style_tactical_btn(frag_btn, Color(0.76, 0.30, 0.14, 0.96), Color(1.0, 0.84, 0.32, 0.98), 10)
+		_style_tactical_btn(smoke_btn, Color(0.14, 0.20, 0.26, 0.80), Color(0.58, 0.78, 0.92, 0.45), 10)
 	else:
-		_style_tactical_btn(frag_btn, Color(0.24, 0.14, 0.12, 0.80), Color(0.88, 0.48, 0.28, 0.45), 8)
-		_style_tactical_btn(smoke_btn, Color(0.22, 0.50, 0.70, 0.96), Color(1.0, 0.88, 0.40, 0.98), 8)
+		_style_tactical_btn(frag_btn, Color(0.24, 0.14, 0.12, 0.80), Color(0.88, 0.48, 0.28, 0.45), 10)
+		_style_tactical_btn(smoke_btn, Color(0.22, 0.50, 0.70, 0.96), Color(1.0, 0.88, 0.40, 0.98), 10)
+
+	if _frag_icon != null:
+		_frag_icon.configure_grenade(WeaponData.GrenadeType.FRAG, Color(1.0, 0.98, 0.94, 0.98 if is_frag else 0.78), Color(1.0, 0.62, 0.24, 0.98), frag_count)
+	if _smoke_icon != null:
+		_smoke_icon.configure_grenade(WeaponData.GrenadeType.SMOKE, Color(0.96, 0.99, 1.0, 0.98 if not is_frag else 0.78), Color(0.54, 0.88, 1.0, 0.98), smoke_count)
 
 	if btn_grenade != null and _sb_grn_frag != null and _sb_grn_smoke != null:
 		_apply_btn_style(btn_grenade, _sb_grn_frag if is_frag else _sb_grn_smoke)
@@ -1958,14 +2087,125 @@ func _on_target_hovered(hovered: bool) -> void:
 	crosshair.is_hovering = hovered
 
 
-func _on_interact_prompt_changed(vis: bool, label: String, accent: Color) -> void:
+func _on_interact_prompt_changed(_vis: bool, _label: String, _accent: Color) -> void:
 	if _customizer_active:
 		return
-	interact_banner.visible = vis
-	btn_use.visible = vis
-	if vis:
-		interact_label.text = "[E]  %s" % label
-		interact_label.add_theme_color_override("font_color", accent)
+	# Battle-Royale tap-to-equip loot drawer replaces the old single [E] banner/button
+	interact_banner.visible = false
+	btn_use.visible = false
+
+
+func _on_nearby_loot_changed(items: Array[Dictionary]) -> void:
+	if loot_drawer == null or loot_list_row == null:
+		return
+	if _loot_tween != null and _loot_tween.is_valid():
+		_loot_tween.kill()
+	if items.is_empty():
+		_loot_tween = create_tween()
+		_loot_tween.tween_property(loot_drawer, "modulate:a", 0.0, 0.16)
+		_loot_tween.tween_callback(func() -> void:
+			if loot_drawer != null and loot_drawer.modulate.a <= 0.02:
+				loot_drawer.visible = false
+		)
+		return
+
+	# Populate sleek Battle-Royale loot cards
+	for child: Node in loot_list_row.get_children():
+		child.queue_free()
+	_loot_cards.clear()
+
+	for item: Dictionary in items:
+		var slot_idx: int = int(item["slot_idx"])
+		var kind: String = String(item["kind"])
+		var item_id: int = int(item["item_id"])
+		var acc: Color = item["accent"] as Color
+		var card_name: String = ""
+		if kind == "weapon":
+			card_name = String(WeaponData.get_weapon(item_id)["name"])
+		else:
+			card_name = String(WeaponData.get_grenade(item_id)["name"])
+
+		var card: Button = Button.new()
+		card.text = ""
+		card.custom_minimum_size = Vector2(96, 76)
+		card.focus_mode = Control.FOCUS_NONE
+		var sb: StyleBoxFlat = _make_style(Color(0.08, 0.12, 0.17, 0.94), Color(acc.r, acc.g, acc.b, 0.78), 2, 10)
+		card.add_theme_stylebox_override("normal", sb)
+		var hover_sb: StyleBoxFlat = _make_style(Color(0.14, 0.20, 0.28, 0.98), Color(1.0, 0.86, 0.30, 1.0), 2, 10)
+		card.add_theme_stylebox_override("hover", hover_sb)
+		card.add_theme_stylebox_override("pressed", hover_sb)
+
+		var vb: VBoxContainer = VBoxContainer.new()
+		vb.set_anchors_preset(Control.PRESET_FULL_RECT)
+		vb.add_theme_constant_override("separation", 2)
+		vb.alignment = BoxContainer.ALIGNMENT_CENTER
+		vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_child(vb)
+
+		var ico: WeaponIcon = WeaponIcon.new()
+		ico.custom_minimum_size = Vector2(76, 36)
+		ico.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		if kind == "weapon":
+			ico.configure_weapon(item_id, Color(0.95, 0.98, 1.0, 0.98), acc)
+		else:
+			ico.configure_grenade(item_id, Color(0.95, 0.98, 1.0, 0.98), acc, -1)
+		vb.add_child(ico)
+
+		var name_lbl: Label = Label.new()
+		name_lbl.text = card_name.replace(" GRENADE", "").replace(" CARBINE", "").replace(" LAUNCHER", " GL")
+		name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		name_lbl.add_theme_font_size_override("font_size", 10)
+		name_lbl.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0, 0.96))
+		name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vb.add_child(name_lbl)
+
+		var tag_lbl: Label = Label.new()
+		tag_lbl.text = "EQUIP" if kind == "weapon" else "REFILL"
+		tag_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		tag_lbl.add_theme_font_size_override("font_size", 9)
+		tag_lbl.add_theme_color_override("font_color", acc)
+		tag_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vb.add_child(tag_lbl)
+
+		var captured_idx: int = slot_idx
+		card.pressed.connect(func() -> void:
+			if player != null:
+				player.pickup_table_slot(captured_idx)
+				_refresh_loot_card_states()
+		)
+		loot_list_row.add_child(card)
+		_loot_cards[slot_idx] = {"card": card, "tag": tag_lbl, "kind": kind, "item_id": item_id, "accent": acc}
+
+	_refresh_loot_card_states()
+	loot_drawer.visible = true
+	_loot_tween = create_tween()
+	_loot_tween.tween_property(loot_drawer, "modulate:a", 1.0, 0.18).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+
+
+func _refresh_loot_card_states() -> void:
+	if player == null:
+		return
+	for slot_idx_var: Variant in _loot_cards.keys():
+		var entry: Dictionary = _loot_cards[slot_idx_var] as Dictionary
+		var kind: String = String(entry["kind"])
+		var item_id: int = int(entry["item_id"])
+		var acc: Color = entry["accent"] as Color
+		var tag_lbl: Label = entry["tag"] as Label
+		var card: Button = entry["card"] as Button
+		if kind == "weapon":
+			var is_eq: bool = (item_id == player.current_weapon_id)
+			tag_lbl.text = "EQUIPPED" if is_eq else "EQUIP"
+			tag_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.30) if is_eq else acc)
+			var sb: StyleBoxFlat = _make_style(
+				Color(0.20, 0.18, 0.10, 0.96) if is_eq else Color(0.08, 0.12, 0.17, 0.94),
+				Color(1.0, 0.86, 0.30, 1.0) if is_eq else Color(acc.r, acc.g, acc.b, 0.72),
+				2,
+				10
+			)
+			card.add_theme_stylebox_override("normal", sb)
+		else:
+			tag_lbl.text = "REFILL"
+			tag_lbl.add_theme_color_override("font_color", acc)
 
 
 func _on_target_scored(_points: int, label: String, color: Color, _is_bullseye: bool) -> void:

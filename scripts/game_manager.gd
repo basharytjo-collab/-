@@ -23,35 +23,35 @@ enum GraphicsPreset {
 	ULTRA = 3,
 }
 
-const SAVE_PATH := "user://tactical_range_save.cfg"
-const DRILL_DURATION := 60.0
+const SAVE_PATH: String = "user://tactical_range_save.cfg"
+const DRILL_DURATION: float = 60.0
 
 var mode: int = GameMode.FREE_PRACTICE
-var score := 0
-var best_score_drill := 0
-var shots_fired := 0
-var shots_hit := 0
-var streak := 0
-var max_streak := 0
-var time_left := DRILL_DURATION
-var drill_active := false
-var ui_paused := false
+var score: int = 0
+var best_score_drill: int = 0
+var shots_fired: int = 0
+var shots_hit: int = 0
+var streak: int = 0
+var max_streak: int = 0
+var time_left: float = DRILL_DURATION
+var drill_active: bool = false
+var ui_paused: bool = false
 
-var _timer_emit_accum := 0.0
+var _timer_emit_accum: float = 0.0
 
 # Graphics preferences
 var graphics_preset: int = GraphicsPreset.HIGH
-var shadows_enabled := true
-var texture_quality := 2 # 0=Low, 1=Med, 2=High, 3=Native
-var fps_cap := 60 # 0=Unlimited, 30/45/60/90/120
+var shadows_enabled: bool = true
+var texture_quality: int = 2 # 0=Low, 1=Med, 2=High, 3=Native
+var fps_cap: int = 60 # 0=Unlimited, 30/45/60/90/120
 
 # Control preferences
-var look_sensitivity := 0.24
-var ads_sensitivity_mult := 0.52
-var camera_smoothing := 0.35 # 0.0=instant, 0.9=very smooth
-var invert_y := false
-var auto_fire := false
-var aim_assist := true
+var look_sensitivity: float = 0.24
+var ads_sensitivity_mult: float = 0.52
+var camera_smoothing: float = 0.35 # 0.0=instant, 0.9=very smooth
+var invert_y: bool = false
+var auto_fire: bool = false
+var aim_assist: bool = true
 
 # Custom HUD layout: control_id -> { "pos": Vector2, "scale": float, "opacity": float }
 var hud_layout: Dictionary = {}
@@ -69,8 +69,8 @@ func _process(delta: float) -> void:
 		if time_left <= 0.0:
 			time_left = 0.0
 			drill_active = false
-			var acc := get_accuracy()
-			var is_best := false
+			var acc: float = get_accuracy()
+			var is_best: bool = false
 			if score > best_score_drill:
 				best_score_drill = score
 				is_best = true
@@ -135,11 +135,11 @@ func register_hit(base_points: int, label: String, color: Color, is_bullseye: bo
 	streak += 1
 	if streak > max_streak:
 		max_streak = streak
-	var mult := 1.0 + minf(float(streak - 1) * 0.1, 1.0)
-	var total := int(round(float(base_points) * mult))
+	var mult: float = 1.0 + minf(float(streak - 1) * 0.1, 1.0)
+	var total: int = int(round(float(base_points) * mult))
 	score += total
 	SoundFX.play_hit(is_bullseye, is_moving)
-	var txt := "+%d  %s" % [total, label]
+	var txt: String = "+%d  %s" % [total, label]
 	if streak >= 3:
 		txt += " x%.1f" % mult
 	target_scored.emit(total, txt, color, is_bullseye)
@@ -239,7 +239,7 @@ func set_invert_y(value: bool) -> void:
 
 
 func set_muted(value: bool) -> void:
-	SoundFX.muted = value
+	SoundFX.set_muted(value)
 	_save_data()
 	settings_changed.emit()
 
@@ -269,7 +269,7 @@ func reset_hud_layout() -> void:
 
 
 func _load_save() -> void:
-	var cfg := ConfigFile.new()
+	var cfg: ConfigFile = ConfigFile.new()
 	if cfg.load(SAVE_PATH) == OK:
 		best_score_drill = int(cfg.get_value("stats", "best_drill", 0))
 		graphics_preset = int(cfg.get_value("graphics", "preset", GraphicsPreset.HIGH))
@@ -281,20 +281,20 @@ func _load_save() -> void:
 		ads_sensitivity_mult = float(cfg.get_value("settings", "ads_sens_mult", 0.52))
 		camera_smoothing = float(cfg.get_value("settings", "camera_smoothing", 0.35))
 		invert_y = bool(cfg.get_value("settings", "invert_y", false))
-		SoundFX.muted = bool(cfg.get_value("settings", "muted", false))
+		SoundFX.set_muted(bool(cfg.get_value("settings", "muted", false)))
 		auto_fire = bool(cfg.get_value("settings", "auto_fire", false))
 		aim_assist = bool(cfg.get_value("settings", "aim_assist", true))
 
 		hud_layout.clear()
 		if cfg.has_section("hud_layout"):
-			for key in cfg.get_section_keys("hud_layout"):
-				var val = cfg.get_value("hud_layout", key, null)
+			for key: String in cfg.get_section_keys("hud_layout"):
+				var val: Variant = cfg.get_value("hud_layout", key, null)
 				if val is Dictionary:
 					hud_layout[key] = val
 
 
 func _save_data() -> void:
-	var cfg := ConfigFile.new()
+	var cfg: ConfigFile = ConfigFile.new()
 	cfg.set_value("stats", "best_drill", best_score_drill)
 	cfg.set_value("graphics", "preset", graphics_preset)
 	cfg.set_value("graphics", "shadows", shadows_enabled)
@@ -309,7 +309,8 @@ func _save_data() -> void:
 	cfg.set_value("settings", "auto_fire", auto_fire)
 	cfg.set_value("settings", "aim_assist", aim_assist)
 
-	for key in hud_layout.keys():
+	for key_var: Variant in hud_layout.keys():
+		var key: String = String(key_var)
 		cfg.set_value("hud_layout", key, hud_layout[key])
 
 	cfg.save(SAVE_PATH)

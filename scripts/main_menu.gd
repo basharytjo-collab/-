@@ -44,6 +44,7 @@ func _ready() -> void:
 
 	_load_master_volume()
 	_apply_audio_settings()
+	SoundFX.play_lobby_music()
 
 	_build_lobby_environment()
 	_build_ui_overlay()
@@ -446,6 +447,29 @@ func _build_ui_overlay() -> void:
 	ver_label.add_theme_color_override("font_color", Color(0.82, 0.88, 0.95, 0.80))
 	ver_badge.add_child(ver_label)
 
+	# Top-right quick Audio Mute toggle button
+	var mute_btn: Button = Button.new()
+	mute_btn.name = "QuickMuteBtn"
+	mute_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	mute_btn.offset_left = -124.0
+	mute_btn.offset_right = -24.0
+	mute_btn.offset_top = 24.0
+	mute_btn.offset_bottom = 66.0
+	mute_btn.text = "MUTE" if SoundFX.muted else "AUDIO"
+	mute_btn.add_theme_font_size_override("font_size", 14)
+	_style_button(mute_btn, Color(0.10, 0.14, 0.20, 0.78), Color(0.75, 0.84, 0.94, 0.45), ACCENT_GOLD if not SoundFX.muted else Color(0.96, 0.42, 0.36), 10, 1)
+	mute_btn.pressed.connect(func() -> void:
+		var next_muted: bool = not SoundFX.muted
+		GameManager.set_muted(next_muted)
+		_apply_audio_settings()
+		_refresh_settings_controls()
+		mute_btn.text = "MUTE" if next_muted else "AUDIO"
+		_style_button(mute_btn, Color(0.10, 0.14, 0.20, 0.78), Color(0.75, 0.84, 0.94, 0.45), ACCENT_GOLD if not next_muted else Color(0.96, 0.42, 0.36), 10, 1)
+		if not next_muted:
+			SoundFX.play_beep()
+	)
+	root.add_child(mute_btn)
+
 	# Settings Modal Popup
 	_settings_overlay = _build_settings_popup()
 	_settings_overlay.visible = false
@@ -594,6 +618,7 @@ func _on_play_pressed() -> void:
 		return
 	_transitioning = true
 	SoundFX.play_beep()
+	SoundFX.fade_out_lobby_music(0.45)
 	_play_btn.disabled = true
 	_settings_btn.disabled = true
 	_quit_btn.disabled = true
@@ -658,6 +683,7 @@ func _on_mute_toggled(muted: bool) -> void:
 
 
 func _apply_audio_settings() -> void:
+	SoundFX.set_muted(SoundFX.muted)
 	var bus_idx: int = AudioServer.get_bus_index("Master")
 	if bus_idx >= 0:
 		AudioServer.set_bus_mute(bus_idx, SoundFX.muted or _master_volume <= 0.001)
