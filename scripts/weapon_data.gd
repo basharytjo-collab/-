@@ -6,6 +6,7 @@ enum WeaponId {
 	SNIPER_RIFLE = 1,
 	SHOTGUN = 2,
 	PISTOL = 3,
+	GRENADE_LAUNCHER = 4,
 }
 
 enum GrenadeType {
@@ -13,14 +14,15 @@ enum GrenadeType {
 	SMOKE = 1,
 }
 
-const ORDER := [
+const ORDER: Array[int] = [
 	WeaponId.ASSAULT_RIFLE,
 	WeaponId.SNIPER_RIFLE,
 	WeaponId.SHOTGUN,
 	WeaponId.PISTOL,
+	WeaponId.GRENADE_LAUNCHER,
 ]
 
-const WEAPONS := {
+const WEAPONS: Dictionary = {
 	WeaponId.ASSAULT_RIFLE: {
 		"id": WeaponId.ASSAULT_RIFLE,
 		"name": "M4A1 CARBINE",
@@ -149,9 +151,44 @@ const WEAPONS := {
 		"accent": Color(0.55, 0.95, 0.62),
 		"shake": 0.010,
 	},
+	WeaponId.GRENADE_LAUNCHER: {
+		"id": WeaponId.GRENADE_LAUNCHER,
+		"name": "M32 LAUNCHER",
+		"short": "GL",
+		"mag_size": 6,
+		"reserve_max": 24,
+		"fire_rate": 0.92,
+		"reload_time": 2.15,
+		"switch_time": 0.44,
+		"auto": false,
+		"pellets": 1,
+		"score_mult": 1.0,
+		"spread_hip": 0.014,
+		"spread_crouch": 0.008,
+		"spread_ads": 0.004,
+		"spread_move": 0.012,
+		"spread_shot_add": 0.018,
+		"spread_max": 0.042,
+		"recoil_kick": 1.50,
+		"recoil_climb": 0.052,
+		"recoil_climb_ads": 0.036,
+		"recoil_recover": 5.8,
+		"ads_fov": 50.0,
+		"ads_arm_len": 1.78,
+		"ads_arm_x": 0.48,
+		"has_scope": false,
+		"is_launcher": true,
+		"launch_speed": 30.0,
+		"blast_radius": 6.8,
+		"tracer_color": Color(1.0, 0.58, 0.18, 0.92),
+		"tracer_width": 0.032,
+		"range": 120.0,
+		"accent": Color(1.0, 0.42, 0.18),
+		"shake": 0.048,
+	},
 }
 
-const GRENADES := {
+const GRENADES: Dictionary = {
 	GrenadeType.FRAG: {
 		"type": GrenadeType.FRAG,
 		"name": "FRAG GRENADE",

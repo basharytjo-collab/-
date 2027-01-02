@@ -957,8 +957,8 @@ func _build_ui() -> void:
 	# --- BOTTOM CENTER WEAPON / AMMO / GRENADE STRIP ---
 	var bottom_bar: PanelContainer = PanelContainer.new()
 	bottom_bar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	bottom_bar.offset_left = -208
-	bottom_bar.offset_right = 208
+	bottom_bar.offset_left = -238
+	bottom_bar.offset_right = 238
 	bottom_bar.offset_top = -88
 	bottom_bar.offset_bottom = -12
 	var bb_sb: StyleBoxFlat = _make_style(Color(0.06, 0.09, 0.13, 0.78), Color(0.84, 0.88, 0.94, 0.36), 1, 12)

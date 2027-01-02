@@ -15,6 +15,7 @@ signal interact_prompt_changed(visible: bool, label: String, accent: Color)
 const WALK_SPEED: float = 5.6
 const SPRINT_SPEED: float = 8.1
 const CROUCH_SPEED: float = 3.2
+const COMBAT_SPEED_MULT: float = 0.62
 const JUMP_VELOCITY: float = 5.9
 const GRAVITY: float = 15.5
 const ACCEL: float = 18.0
@@ -297,7 +298,7 @@ func trigger_reload() -> void:
 	_reload_timer = _reload_duration
 	SoundFX.play_reload(current_weapon_id)
 	if soldier != null:
-		soldier.trigger_reload_anim(_reload_duration)
+		soldier.trigger_reload_anim(_reload_duration, is_crouching)
 	ammo_changed.emit(cur_mag, int(_reserve_ammo[current_weapon_id]), max_mag, true)
 
 
@@ -519,6 +520,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				equip_weapon(WeaponData.WeaponId.SHOTGUN)
 			KEY_4:
 				equip_weapon(WeaponData.WeaponId.PISTOL)
+			KEY_5:
+				equip_weapon(WeaponData.WeaponId.GRENADE_LAUNCHER)
 
 
 func set_desktop_mouse_captured(captured: bool) -> void:
@@ -567,8 +570,14 @@ func _physics_process(delta: float) -> void:
 	var basis_yaw: Basis = Basis(Vector3.UP, yaw)
 	var move_dir: Vector3 = basis_yaw * Vector3(input_vec.x, 0.0, input_vec.y)
 
+	# Update fire facing timer first so speed, crouch lock, facing, and animations stay in sync
+	if _fire_facing_timer > 0.0:
+		_fire_facing_timer = maxf(_fire_facing_timer - delta, 0.0)
+	var is_firing_combat: bool = is_firing_input or _fire_facing_timer > 0.0
+	var in_combat_stance: bool = is_aiming or is_firing_combat
+
 	# Walk vs Run hysteresis band [0.62, 0.70) prevents flickering near threshold
-	if is_crouching or is_aiming or input_mag < MOVE_IDLE_THRESHOLD:
+	if is_crouching or in_combat_stance or input_mag < MOVE_IDLE_THRESHOLD:
 		_is_running = false
 	elif _sprint_desktop:
 		_is_running = true
@@ -577,21 +586,27 @@ func _physics_process(delta: float) -> void:
 	elif input_mag <= RUN_EXIT_THRESHOLD:
 		_is_running = false
 
-	var max_speed: float = WALK_SPEED
-	if is_crouching:
-		max_speed = CROUCH_SPEED
-	elif is_aiming:
-		max_speed = WALK_SPEED * 0.68
-	elif _is_running:
-		max_speed = SPRINT_SPEED
-	elif input_mag >= MOVE_IDLE_THRESHOLD:
-		var walk_t: float = clampf((input_mag - MOVE_IDLE_THRESHOLD) / (0.65 - MOVE_IDLE_THRESHOLD), 0.0, 1.0)
-		max_speed = lerpf(WALK_SPEED * 0.55, WALK_SPEED, walk_t)
+	var crouch_locked: bool = is_crouching and in_combat_stance
+	if crouch_locked:
+		# STRICT CROUCH LOCK: stay firmly planted when crouched AND aiming or firing
+		velocity.x = 0.0
+		velocity.z = 0.0
+	else:
+		var max_speed: float = WALK_SPEED
+		if is_crouching:
+			max_speed = CROUCH_SPEED
+		elif in_combat_stance:
+			max_speed = WALK_SPEED * COMBAT_SPEED_MULT
+		elif _is_running:
+			max_speed = SPRINT_SPEED
+		elif input_mag >= MOVE_IDLE_THRESHOLD:
+			var walk_t: float = clampf((input_mag - MOVE_IDLE_THRESHOLD) / (0.65 - MOVE_IDLE_THRESHOLD), 0.0, 1.0)
+			max_speed = lerpf(WALK_SPEED * 0.55, WALK_SPEED, walk_t)
 
-	var target_vel: Vector3 = move_dir.normalized() * max_speed if move_dir.length_squared() > 0.0001 else Vector3.ZERO
-	var rate: float = ACCEL if move_dir.length_squared() > 0.001 else DECEL
-	velocity.x = lerpf(velocity.x, target_vel.x, minf(delta * rate, 1.0))
-	velocity.z = lerpf(velocity.z, target_vel.z, minf(delta * rate, 1.0))
+		var target_vel: Vector3 = move_dir.normalized() * max_speed if move_dir.length_squared() > 0.0001 else Vector3.ZERO
+		var rate: float = ACCEL if move_dir.length_squared() > 0.001 else DECEL
+		velocity.x = lerpf(velocity.x, target_vel.x, minf(delta * rate, 1.0))
+		velocity.z = lerpf(velocity.z, target_vel.z, minf(delta * rate, 1.0))
 
 	move_and_slide()
 
@@ -599,9 +614,7 @@ func _physics_process(delta: float) -> void:
 	global_position.z = clampf(global_position.z, -12.0, move_bounds.y)
 
 	# Smoothly rotate character independently of the free-orbit camera
-	if _fire_facing_timer > 0.0:
-		_fire_facing_timer = maxf(_fire_facing_timer - delta, 0.0)
-	var lock_to_aim: bool = is_aiming or is_firing_input or _fire_facing_timer > 0.0 or _grenade_aiming or _grenade_throwing
+	var lock_to_aim: bool = in_combat_stance or _grenade_aiming or _grenade_throwing
 	if lock_to_aim:
 		_character_yaw = lerp_angle(_character_yaw, yaw, minf(delta * 16.0, 1.0))
 	elif move_dir.length_squared() > 0.001:
@@ -731,7 +744,8 @@ func _physics_process(delta: float) -> void:
 		_grenade_throw_anim,
 		active_grenade_type,
 		input_mag,
-		_is_running
+		_is_running,
+		is_firing_combat
 	)
 
 
@@ -807,6 +821,23 @@ func _try_fire() -> void:
 	var tracer_col: Color = wd["tracer_color"] as Color
 	var tracer_w: float = float(wd["tracer_width"])
 	var muzzle_pos: Vector3 = soldier.get_muzzle_world_position()
+
+	if bool(wd.get("is_launcher", false)):
+		var parent_node: Node = _fx_parent if _fx_parent != null else get_tree().current_scene
+		if parent_node != null:
+			var proj: GrenadeProjectile = GrenadeProjectile.new()
+			parent_node.add_child(proj)
+			var cam_fwd: Vector3 = -camera.global_transform.basis.z
+			var launch_spread_x: float = randf_range(-_spread, _spread)
+			var launch_spread_y: float = randf_range(-_spread, _spread)
+			var launch_dir: Vector3 = (cam_fwd + camera.global_transform.basis.x * launch_spread_x + camera.global_transform.basis.y * (launch_spread_y + 0.08)).normalized()
+			var launch_speed: float = float(wd.get("launch_speed", 30.0))
+			var blast_r: float = float(wd.get("blast_radius", 6.8))
+			proj.launch_launcher_round(muzzle_pos + launch_dir * 0.22, launch_dir * launch_speed + velocity * 0.15, blast_r)
+		if cur_mag == 0:
+			trigger_reload()
+		return
+
 	var any_target_hit: bool = false
 	var any_bullseye: bool = false
 

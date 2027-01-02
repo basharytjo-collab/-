@@ -362,13 +362,15 @@ func _build_ui_overlay() -> void:
 	tag_row.add_child(eyebrow)
 
 	var title_label: Label = Label.new()
-	title_label.text = "TACTICAL\nRANGE 3D"
-	title_label.add_theme_font_size_override("font_size", 52)
+	title_label.text = "ميدان الرماية"
+	title_label.text_direction = Control.TEXT_DIRECTION_RTL
+	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	title_label.add_theme_font_size_override("font_size", 50)
 	title_label.add_theme_color_override("font_color", Color(0.98, 0.99, 1.0, 1.0))
 	title_label.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.78))
 	title_label.add_theme_constant_override("shadow_offset_x", 0)
 	title_label.add_theme_constant_override("shadow_offset_y", 4)
-	title_label.add_theme_constant_override("line_spacing", -8)
+	title_label.add_theme_constant_override("line_spacing", 4)
 	title_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	title_box.add_child(title_label)
 
@@ -677,7 +679,7 @@ func _save_master_volume() -> void:
 
 
 func _get_version_string() -> String:
-	var ver: String = String(ProjectSettings.get_setting("application/config/version", "1.1.0"))
+	var ver: String = String(ProjectSettings.get_setting("application/config/version", "1.2.0"))
 	if FileAccess.file_exists("res://export_presets.cfg"):
 		var presets: ConfigFile = ConfigFile.new()
 		if presets.load("res://export_presets.cfg") == OK:

@@ -10,14 +10,33 @@ const ANIM_FILES: Dictionary = {
 	"crouch_walk": "res://assets/Crouch Walk.fbx",
 	"fire": "res://assets/Firing Rifle.fbx",
 	"reload": "res://assets/Reloading.fbx",
+	"crouch_reload": "res://assets/Crouch Reload.fbx",
 	"jump": "res://assets/Rifle Jump In Place.fbx",
 	"grenade": "res://assets/Toss Grenade.fbx",
+	"strafe_forward": "res://assets/Strafe Forward.fbx",
+	"strafe_backward": "res://assets/Strafe Backward.fbx",
+	"strafe_left": "res://assets/Strafe Left.fbx",
+	"strafe_right": "res://assets/Strafe Right.fbx",
+	"pistol_idle": "res://assets/Pistol Idle.fbx",
+	"pistol_fire": "res://assets/Pistol Fire.fbx",
 }
-const LOOPING_ANIMS: Array[String] = ["idle", "walk", "run", "crouch_idle", "crouch_walk"]
+const LOOPING_ANIMS: Array[String] = [
+	"idle",
+	"walk",
+	"run",
+	"crouch_idle",
+	"crouch_walk",
+	"strafe_forward",
+	"strafe_backward",
+	"strafe_left",
+	"strafe_right",
+	"pistol_idle",
+]
 
 const MOVE_ANIM_THRESHOLD: float = 0.1
 const RUN_ENTER_THRESHOLD: float = 0.7
 const RUN_EXIT_THRESHOLD: float = 0.62
+const STRAFE_REF_SPEED: float = 3.47
 const GRENADE_ANIM_SPEED: float = 1.8
 const GRENADE_FALLBACK_LENGTH: float = 3.2
 const GRENADE_RELEASE_FRAC: float = 0.54
@@ -28,6 +47,7 @@ const GRENADE_HIDE_WEAPON_TIME: float = 2.2
 var character_model: Node3D
 var skeleton: Skeleton3D
 var anim_player: AnimationPlayer
+var anim_tree: AnimationTree
 
 var weapon_mount: Node3D
 var held_grenade_root: Node3D
@@ -43,23 +63,36 @@ var _held_smoke: Node3D
 
 var _right_hand_bone: int = -1
 var _left_hand_bone: int = -1
+var _skel_rel_path: String = ""
 var _has_cached_rh_offset: bool = false
 var _cached_rh_offset: Transform3D = Transform3D.IDENTITY
 
 var _loaded_anims: Dictionary = {}
+var _using_anim_tree: bool = false
 var _current_anim: String = ""
+var _current_loco_state: String = ""
 var _one_shot_anim: String = ""
+var _action_mode: String = ""
 var _fire_anim_timer: float = 0.0
 var _jump_anim_active: bool = false
+var _jump_elapsed: float = 0.0
+var _jump_duration: float = 0.65
 var _reload_anim_active: bool = false
-var _grenade_anim_active: bool = false
-var _grenade_released: bool = false
+var _reload_anim_key: String = "reload"
+var _reload_elapsed: float = 0.0
+var _reload_target_duration: float = 1.35
 var _reload_speed_scale: float = 1.0
+var _grenade_anim_active: bool = false
+var _grenade_elapsed: float = 0.0
+var _grenade_released: bool = false
 var _is_running_anim: bool = false
+var _strafe_blend_pos: Vector2 = Vector2.ZERO
+var _pistol_blend_amount: float = 0.0
 
 var _flash_timer: float = 0.0
 var _recoil_kick: float = 0.0
 var _is_aiming: bool = false
+var _is_firing_combat: bool = false
 var _is_crouching: bool = false
 var _is_reloading: bool = false
 var _reload_progress: float = 0.0
@@ -75,7 +108,11 @@ func _ready() -> void:
 	_setup_animations()
 	_build_weapon_rig()
 	set_equipped_weapon(_current_weapon_id)
-	_play_anim("idle", 0.0, 1.0)
+	if _using_anim_tree:
+		_set_loco_state("idle")
+		_current_anim = "idle"
+	else:
+		_play_anim("idle", 0.0, 1.0)
 
 
 func _setup_character_model() -> void:
@@ -121,7 +158,7 @@ func _setup_animations() -> void:
 		anim_root = character_model
 		anim_player.root_node = anim_player.get_path_to(anim_root)
 
-	var skel_rel_path: String = String(anim_root.get_path_to(skeleton))
+	_skel_rel_path = String(anim_root.get_path_to(skeleton))
 
 	var lib: AnimationLibrary
 	if anim_player.has_animation_library(""):
@@ -133,7 +170,7 @@ func _setup_animations() -> void:
 	# Extract idle from the already-instanced CharacterModel first
 	var idle_src: Animation = _pick_best_animation(anim_player)
 	if idle_src != null:
-		var idle_copy: Animation = _remap_animation_to_skeleton(idle_src, skel_rel_path, skeleton, true)
+		var idle_copy: Animation = _remap_animation_to_skeleton(idle_src, _skel_rel_path, skeleton, true)
 		_store_animation(lib, "idle", idle_copy)
 
 	if lobby_idle_only and _loaded_anims.has("idle"):
@@ -160,7 +197,7 @@ func _setup_animations() -> void:
 			var src_anim: Animation = _pick_best_animation(temp_ap)
 			if src_anim != null:
 				var should_loop: bool = anim_key in LOOPING_ANIMS
-				var remapped: Animation = _remap_animation_to_skeleton(src_anim, skel_rel_path, skeleton, should_loop)
+				var remapped: Animation = _remap_animation_to_skeleton(src_anim, _skel_rel_path, skeleton, should_loop)
 				_store_animation(lib, anim_key, remapped)
 			else:
 				push_warning("SoldierVisual: No valid animation track found in %s" % path)
@@ -172,6 +209,221 @@ func _setup_animations() -> void:
 	anim_player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
 	if not anim_player.animation_finished.is_connected(_on_animation_finished):
 		anim_player.animation_finished.connect(_on_animation_finished)
+
+	_setup_animation_tree(anim_root)
+
+
+func _anim_or_fallback(preferred: String, fallback: String) -> String:
+	if _loaded_anims.has(preferred):
+		return preferred
+	if _loaded_anims.has(fallback):
+		return fallback
+	return "idle"
+
+
+func _make_anim_node(anim_key: String) -> AnimationNodeAnimation:
+	var node: AnimationNodeAnimation = AnimationNodeAnimation.new()
+	node.animation = StringName(anim_key)
+	return node
+
+
+func _collect_upper_body_bone_paths(skel: Skeleton3D, skel_rel_path: String) -> Array[NodePath]:
+	var paths: Array[NodePath] = []
+	var spine_idx: int = _find_bone_flexible(
+		skel,
+		[
+			"mixamorig_Spine",
+			"mixamorig:Spine",
+			"Spine",
+			"mixamorig_Spine1",
+			"mixamorig:Spine1",
+			"Spine1",
+		]
+	)
+	if spine_idx < 0:
+		return paths
+
+	var bone_count: int = skel.get_bone_count()
+	for b: int in range(bone_count):
+		var cur: int = b
+		var is_upper: bool = false
+		var safety: int = 0
+		while cur >= 0 and safety < 128:
+			if cur == spine_idx:
+				is_upper = true
+				break
+			cur = skel.get_bone_parent(cur)
+			safety += 1
+		if is_upper:
+			var bone_name: String = skel.get_bone_name(b)
+			paths.append(NodePath("%s:%s" % [skel_rel_path, bone_name]))
+	return paths
+
+
+func _setup_animation_tree(anim_root: Node) -> void:
+	if not _loaded_anims.has("idle"):
+		return
+
+	var tree: AnimationNodeBlendTree = AnimationNodeBlendTree.new()
+
+	# Lower-body & standard locomotion clips
+	var idle_node: AnimationNodeAnimation = _make_anim_node("idle")
+	var walk_node: AnimationNodeAnimation = _make_anim_node(_anim_or_fallback("walk", "idle"))
+	var walk_scale: AnimationNodeTimeScale = AnimationNodeTimeScale.new()
+	var run_node: AnimationNodeAnimation = _make_anim_node(_anim_or_fallback("run", "walk"))
+	var run_scale: AnimationNodeTimeScale = AnimationNodeTimeScale.new()
+	var crouch_idle_node: AnimationNodeAnimation = _make_anim_node(_anim_or_fallback("crouch_idle", "idle"))
+	var crouch_walk_node: AnimationNodeAnimation = _make_anim_node(_anim_or_fallback("crouch_walk", "crouch_idle"))
+	var crouch_walk_scale: AnimationNodeTimeScale = AnimationNodeTimeScale.new()
+
+	# Omnidirectional combat strafe BlendSpace2D mapped to local (strafe_x, forward_z)
+	var strafe_bs: AnimationNodeBlendSpace2D = AnimationNodeBlendSpace2D.new()
+	strafe_bs.min_space = Vector2(-1.0, -1.0)
+	strafe_bs.max_space = Vector2(1.0, 1.0)
+	strafe_bs.blend_mode = AnimationNodeBlendSpace2D.BLEND_MODE_INTERPOLATED
+	strafe_bs.add_blend_point(_make_anim_node("idle"), Vector2(0.0, 0.0))
+	strafe_bs.add_blend_point(_make_anim_node(_anim_or_fallback("strafe_forward", "walk")), Vector2(0.0, 1.0))
+	strafe_bs.add_blend_point(_make_anim_node(_anim_or_fallback("strafe_backward", "walk")), Vector2(0.0, -1.0))
+	strafe_bs.add_blend_point(_make_anim_node(_anim_or_fallback("strafe_left", "walk")), Vector2(-1.0, 0.0))
+	strafe_bs.add_blend_point(_make_anim_node(_anim_or_fallback("strafe_right", "walk")), Vector2(1.0, 0.0))
+	var strafe_scale: AnimationNodeTimeScale = AnimationNodeTimeScale.new()
+
+	var loco_trans: AnimationNodeTransition = AnimationNodeTransition.new()
+	loco_trans.xfade_time = 0.16
+	loco_trans.input_count = 6
+	loco_trans.set_input_name(0, "idle")
+	loco_trans.set_input_name(1, "walk")
+	loco_trans.set_input_name(2, "run")
+	loco_trans.set_input_name(3, "crouch_idle")
+	loco_trans.set_input_name(4, "crouch_walk")
+	loco_trans.set_input_name(5, "strafe")
+
+	tree.add_node(&"idle_anim", idle_node)
+	tree.add_node(&"walk_anim", walk_node)
+	tree.add_node(&"walk_scale", walk_scale)
+	tree.add_node(&"run_anim", run_node)
+	tree.add_node(&"run_scale", run_scale)
+	tree.add_node(&"crouch_idle_anim", crouch_idle_node)
+	tree.add_node(&"crouch_walk_anim", crouch_walk_node)
+	tree.add_node(&"crouch_walk_scale", crouch_walk_scale)
+	tree.add_node(&"strafe_blend", strafe_bs)
+	tree.add_node(&"strafe_scale", strafe_scale)
+	tree.add_node(&"loco_trans", loco_trans)
+
+	tree.connect_node(&"walk_scale", 0, &"walk_anim")
+	tree.connect_node(&"run_scale", 0, &"run_anim")
+	tree.connect_node(&"crouch_walk_scale", 0, &"crouch_walk_anim")
+	tree.connect_node(&"strafe_scale", 0, &"strafe_blend")
+
+	tree.connect_node(&"loco_trans", 0, &"idle_anim")
+	tree.connect_node(&"loco_trans", 1, &"walk_scale")
+	tree.connect_node(&"loco_trans", 2, &"run_scale")
+	tree.connect_node(&"loco_trans", 3, &"crouch_idle_anim")
+	tree.connect_node(&"loco_trans", 4, &"crouch_walk_scale")
+	tree.connect_node(&"loco_trans", 5, &"strafe_scale")
+
+	# Upper-body bone mask (spine + chest + neck + head + shoulders + arms + hands)
+	var upper_bone_paths: Array[NodePath] = _collect_upper_body_bone_paths(skeleton, _skel_rel_path)
+
+	# Upper-body Pistol Idle blend over any lower-body locomotion/crouch/strafe pose
+	var pistol_idle_node: AnimationNodeAnimation = _make_anim_node(_anim_or_fallback("pistol_idle", "idle"))
+	var pistol_idle_blend: AnimationNodeBlend2 = AnimationNodeBlend2.new()
+	pistol_idle_blend.filter_enabled = not upper_bone_paths.is_empty()
+	for bp: NodePath in upper_bone_paths:
+		pistol_idle_blend.set_filter_path(bp, true)
+
+	tree.add_node(&"pistol_idle_anim", pistol_idle_node)
+	tree.add_node(&"pistol_idle_blend", pistol_idle_blend)
+	tree.connect_node(&"pistol_idle_blend", 0, &"loco_trans")
+	tree.connect_node(&"pistol_idle_blend", 1, &"pistol_idle_anim")
+
+	# Upper-body Fire OneShot (supports Rifle & Pistol firing cleanly over strafe or crouch)
+	var rifle_fire_node: AnimationNodeAnimation = _make_anim_node(_anim_or_fallback("fire", "idle"))
+	var pistol_fire_node: AnimationNodeAnimation = _make_anim_node(_anim_or_fallback("pistol_fire", "fire"))
+	var fire_trans: AnimationNodeTransition = AnimationNodeTransition.new()
+	fire_trans.xfade_time = 0.0
+	fire_trans.input_count = 2
+	fire_trans.set_input_name(0, "rifle_fire")
+	fire_trans.set_input_name(1, "pistol_fire")
+	var fire_scale: AnimationNodeTimeScale = AnimationNodeTimeScale.new()
+	var fire_oneshot: AnimationNodeOneShot = AnimationNodeOneShot.new()
+	fire_oneshot.autorestart = false
+	fire_oneshot.fadein_time = 0.04
+	fire_oneshot.fadeout_time = 0.12
+	fire_oneshot.mix_mode = AnimationNodeOneShot.MIX_MODE_BLEND
+	fire_oneshot.filter_enabled = not upper_bone_paths.is_empty()
+	for bp: NodePath in upper_bone_paths:
+		fire_oneshot.set_filter_path(bp, true)
+
+	tree.add_node(&"rifle_fire_anim", rifle_fire_node)
+	tree.add_node(&"pistol_fire_anim", pistol_fire_node)
+	tree.add_node(&"fire_trans", fire_trans)
+	tree.add_node(&"fire_scale", fire_scale)
+	tree.add_node(&"fire_oneshot", fire_oneshot)
+	tree.connect_node(&"fire_trans", 0, &"rifle_fire_anim")
+	tree.connect_node(&"fire_trans", 1, &"pistol_fire_anim")
+	tree.connect_node(&"fire_scale", 0, &"fire_trans")
+	tree.connect_node(&"fire_oneshot", 0, &"pistol_idle_blend")
+	tree.connect_node(&"fire_oneshot", 1, &"fire_scale")
+
+	# Full-body Action OneShot (Reload / Crouch Reload / Grenade Toss / Jump)
+	var reload_node: AnimationNodeAnimation = _make_anim_node(_anim_or_fallback("reload", "idle"))
+	var crouch_reload_node: AnimationNodeAnimation = _make_anim_node(_anim_or_fallback("crouch_reload", "reload"))
+	var grenade_node: AnimationNodeAnimation = _make_anim_node(_anim_or_fallback("grenade", "idle"))
+	var jump_node: AnimationNodeAnimation = _make_anim_node(_anim_or_fallback("jump", "idle"))
+	var action_trans: AnimationNodeTransition = AnimationNodeTransition.new()
+	action_trans.xfade_time = 0.0
+	action_trans.input_count = 4
+	action_trans.set_input_name(0, "reload")
+	action_trans.set_input_name(1, "crouch_reload")
+	action_trans.set_input_name(2, "grenade")
+	action_trans.set_input_name(3, "jump")
+	var action_scale: AnimationNodeTimeScale = AnimationNodeTimeScale.new()
+	var action_oneshot: AnimationNodeOneShot = AnimationNodeOneShot.new()
+	action_oneshot.autorestart = false
+	action_oneshot.fadein_time = 0.10
+	action_oneshot.fadeout_time = 0.14
+	action_oneshot.mix_mode = AnimationNodeOneShot.MIX_MODE_BLEND
+
+	tree.add_node(&"reload_anim", reload_node)
+	tree.add_node(&"crouch_reload_anim", crouch_reload_node)
+	tree.add_node(&"grenade_anim", grenade_node)
+	tree.add_node(&"jump_anim", jump_node)
+	tree.add_node(&"action_trans", action_trans)
+	tree.add_node(&"action_scale", action_scale)
+	tree.add_node(&"action_oneshot", action_oneshot)
+	tree.connect_node(&"action_trans", 0, &"reload_anim")
+	tree.connect_node(&"action_trans", 1, &"crouch_reload_anim")
+	tree.connect_node(&"action_trans", 2, &"grenade_anim")
+	tree.connect_node(&"action_trans", 3, &"jump_anim")
+	tree.connect_node(&"action_scale", 0, &"action_trans")
+	tree.connect_node(&"action_oneshot", 0, &"fire_oneshot")
+	tree.connect_node(&"action_oneshot", 1, &"action_scale")
+	tree.connect_node(&"output", 0, &"action_oneshot")
+
+	anim_tree = AnimationTree.new()
+	anim_tree.name = "AnimationTree"
+	character_model.add_child(anim_tree)
+	anim_tree.tree_root = tree
+	anim_tree.root_node = anim_tree.get_path_to(anim_root)
+	anim_tree.anim_player = anim_tree.get_path_to(anim_player)
+	anim_tree.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
+	anim_tree.active = true
+
+	# Initialize default parameter values
+	anim_tree.set("parameters/loco_trans/transition_request", "idle")
+	anim_tree.set("parameters/walk_scale/scale", 1.0)
+	anim_tree.set("parameters/run_scale/scale", 1.0)
+	anim_tree.set("parameters/crouch_walk_scale/scale", 1.0)
+	anim_tree.set("parameters/strafe_blend/blend_position", Vector2.ZERO)
+	anim_tree.set("parameters/strafe_scale/scale", 1.0)
+	anim_tree.set("parameters/pistol_idle_blend/blend_amount", 0.0)
+	anim_tree.set("parameters/fire_trans/transition_request", "rifle_fire")
+	anim_tree.set("parameters/fire_scale/scale", 1.0)
+	anim_tree.set("parameters/action_trans/transition_request", "reload")
+	anim_tree.set("parameters/action_scale/scale", 1.0)
+	_using_anim_tree = true
+	_current_loco_state = "idle"
 
 
 func _pick_best_animation(ap: AnimationPlayer) -> Animation:
@@ -410,7 +662,11 @@ func get_grenade_release_time() -> float:
 
 
 func get_grenade_progress() -> float:
-	if not _grenade_anim_active or anim_player == null or _current_anim != "grenade":
+	if not _grenade_anim_active:
+		return 0.0
+	if _using_anim_tree:
+		return clampf(_grenade_elapsed / maxf(get_grenade_anim_duration(), 0.1), 0.0, 1.0)
+	if anim_player == null or _current_anim != "grenade":
 		return 0.0
 	return clampf(anim_player.current_animation_position / maxf(get_grenade_anim_length(), 0.1), 0.0, 1.0)
 
@@ -426,8 +682,10 @@ func set_grenade_released(released: bool) -> void:
 func reset_weapon_action_fx() -> void:
 	_flash_timer = 0.0
 	_fire_anim_timer = 0.0
-	if _one_shot_anim == "fire":
+	if _one_shot_anim == "fire" or _one_shot_anim == "pistol_fire":
 		_one_shot_anim = ""
+	if _using_anim_tree and anim_tree != null:
+		anim_tree.set("parameters/fire_oneshot/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_ABORT)
 	if muzzle_flash != null:
 		muzzle_flash.visible = false
 	if muzzle_light != null:
@@ -437,42 +695,74 @@ func reset_weapon_action_fx() -> void:
 func trigger_fire_anim(crouching: bool = false) -> void:
 	if _reload_anim_active or _grenade_anim_active:
 		return
+	var is_pistol: bool = (_current_weapon_id == WeaponData.WeaponId.PISTOL)
+	var fire_key: String = "pistol_fire" if (is_pistol and has_animation("pistol_fire")) else "fire"
+	if not has_animation(fire_key):
+		return
+
+	if _using_anim_tree and anim_tree != null:
+		# Upper-body bone-filtered one-shot fires cleanly over idle, strafe, OR crouch_idle
+		var fire_anim_t: Animation = _loaded_anims[fire_key] as Animation
+		_fire_anim_timer = maxf(fire_anim_t.length, 0.22)
+		_one_shot_anim = fire_key
+		var req_name: String = "pistol_fire" if fire_key == "pistol_fire" else "rifle_fire"
+		anim_tree.set("parameters/fire_trans/transition_request", req_name)
+		anim_tree.set("parameters/fire_scale/scale", 1.0)
+		anim_tree.set("parameters/fire_oneshot/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+		return
+
 	if crouching or _is_crouching:
-		# Keep crouched posture active; muzzle flash & weapon recoil convey firing
 		_fire_anim_timer = 0.0
 		if _one_shot_anim == "fire":
 			_one_shot_anim = ""
 		return
-	if not has_animation("fire"):
-		return
-	var fire_anim: Animation = _loaded_anims["fire"] as Animation
+	var fire_anim: Animation = _loaded_anims[fire_key] as Animation
 	_fire_anim_timer = maxf(fire_anim.length, 0.24)
-	_one_shot_anim = "fire"
+	_one_shot_anim = fire_key
 	anim_player.speed_scale = 1.0
-	if _current_anim == "fire" and anim_player.is_playing():
+	if _current_anim == fire_key and anim_player.is_playing():
 		anim_player.seek(0.0, true)
 	else:
-		_current_anim = "fire"
-		anim_player.play("fire", 0.05)
+		_current_anim = fire_key
+		anim_player.play(fire_key, 0.05)
 
 
-func trigger_reload_anim(duration: float = 1.35) -> void:
-	if not has_animation("reload") or _grenade_anim_active:
+func trigger_reload_anim(duration: float = 1.35, crouching: bool = false) -> void:
+	if _grenade_anim_active:
 		return
-	var rel_anim: Animation = _loaded_anims["reload"] as Animation
-	_reload_speed_scale = clampf(rel_anim.length / maxf(duration, 0.25), 0.75, 3.0)
+	var use_crouch_reload: bool = (crouching or _is_crouching) and has_animation("crouch_reload")
+	var rel_key: String = "crouch_reload" if use_crouch_reload else "reload"
+	if not has_animation(rel_key):
+		return
+	var rel_anim: Animation = _loaded_anims[rel_key] as Animation
+	_reload_target_duration = maxf(duration, 0.25)
+	_reload_speed_scale = clampf(rel_anim.length / _reload_target_duration, 0.4, 5.0)
+	_reload_anim_key = rel_key
+	_reload_elapsed = 0.0
 	_reload_anim_active = true
 	_fire_anim_timer = 0.0
-	_one_shot_anim = "reload"
-	_play_anim("reload", 0.14, _reload_speed_scale)
+	_one_shot_anim = rel_key
+	_action_mode = rel_key
+	if _using_anim_tree and anim_tree != null:
+		anim_tree.set("parameters/fire_oneshot/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_ABORT)
+		anim_tree.set("parameters/action_trans/transition_request", rel_key)
+		anim_tree.set("parameters/action_scale/scale", _reload_speed_scale)
+		anim_tree.set("parameters/action_oneshot/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+		_current_anim = rel_key
+	else:
+		_play_anim(rel_key, 0.14, _reload_speed_scale)
 
 
 func cancel_reload_anim() -> void:
 	if not _reload_anim_active:
 		return
 	_reload_anim_active = false
-	if _one_shot_anim == "reload":
+	_reload_elapsed = 0.0
+	if _one_shot_anim == "reload" or _one_shot_anim == "crouch_reload":
 		_one_shot_anim = ""
+	if _using_anim_tree and anim_tree != null and (_action_mode == "reload" or _action_mode == "crouch_reload"):
+		_action_mode = ""
+		anim_tree.set("parameters/action_oneshot/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FADE_OUT)
 
 
 func trigger_jump_anim() -> void:
@@ -480,27 +770,49 @@ func trigger_jump_anim() -> void:
 		return
 	if _grenade_anim_active:
 		cancel_grenade_anim()
+	if _reload_anim_active:
+		cancel_reload_anim()
+	var jump_anim: Animation = _loaded_anims["jump"] as Animation
+	var jump_speed: float = 1.35
+	_jump_duration = maxf(jump_anim.length / jump_speed, 0.35)
+	_jump_elapsed = 0.0
 	_jump_anim_active = true
 	_fire_anim_timer = 0.0
 	_one_shot_anim = "jump"
-	_play_anim("jump", 0.08, 1.35)
+	_action_mode = "jump"
+	if _using_anim_tree and anim_tree != null:
+		anim_tree.set("parameters/action_trans/transition_request", "jump")
+		anim_tree.set("parameters/action_scale/scale", jump_speed)
+		anim_tree.set("parameters/action_oneshot/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+		_current_anim = "jump"
+	else:
+		_play_anim("jump", 0.08, jump_speed)
 
 
 func trigger_grenade_anim() -> void:
 	if not has_animation("grenade"):
 		return
 	_grenade_anim_active = true
+	_grenade_elapsed = 0.0
 	_grenade_released = false
 	_fire_anim_timer = 0.0
 	_jump_anim_active = false
 	_reload_anim_active = false
 	_one_shot_anim = "grenade"
-	anim_player.speed_scale = GRENADE_ANIM_SPEED
-	if _current_anim == "grenade" and anim_player.is_playing():
-		anim_player.seek(0.0, true)
-	else:
+	_action_mode = "grenade"
+	if _using_anim_tree and anim_tree != null:
+		anim_tree.set("parameters/fire_oneshot/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_ABORT)
+		anim_tree.set("parameters/action_trans/transition_request", "grenade")
+		anim_tree.set("parameters/action_scale/scale", GRENADE_ANIM_SPEED)
+		anim_tree.set("parameters/action_oneshot/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 		_current_anim = "grenade"
-		anim_player.play("grenade", 0.10)
+	else:
+		anim_player.speed_scale = GRENADE_ANIM_SPEED
+		if _current_anim == "grenade" and anim_player.is_playing():
+			anim_player.seek(0.0, true)
+		else:
+			_current_anim = "grenade"
+			anim_player.play("grenade", 0.10)
 
 
 func cancel_grenade_anim() -> void:
@@ -508,16 +820,30 @@ func cancel_grenade_anim() -> void:
 	if not _grenade_anim_active:
 		return
 	_grenade_anim_active = false
+	_grenade_elapsed = 0.0
 	if _one_shot_anim == "grenade":
 		_one_shot_anim = ""
+	if _using_anim_tree and anim_tree != null and _action_mode == "grenade":
+		_action_mode = ""
+		anim_tree.set("parameters/action_oneshot/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FADE_OUT)
 
 
 func _is_grenade_weapon_hidden() -> bool:
-	if not _grenade_anim_active or anim_player == null:
+	if not _grenade_anim_active:
 		return false
-	if _current_anim != "grenade":
+	if _using_anim_tree:
+		return (_grenade_elapsed * GRENADE_ANIM_SPEED) < GRENADE_HIDE_WEAPON_TIME
+	if anim_player == null or _current_anim != "grenade":
 		return false
 	return anim_player.current_animation_position < GRENADE_HIDE_WEAPON_TIME
+
+
+func _set_loco_state(state_name: String) -> void:
+	if _current_loco_state == state_name:
+		return
+	_current_loco_state = state_name
+	if anim_tree != null:
+		anim_tree.set("parameters/loco_trans/transition_request", state_name)
 
 
 func _play_anim(anim_name: String, blend: float, speed: float = 1.0) -> void:
@@ -531,10 +857,12 @@ func _play_anim(anim_name: String, blend: float, speed: float = 1.0) -> void:
 
 
 func _on_animation_finished(anim_name: StringName) -> void:
+	if _using_anim_tree:
+		return
 	var finished: String = String(anim_name)
 	if finished == _one_shot_anim:
 		_one_shot_anim = ""
-	if finished == "reload":
+	if finished == "reload" or finished == "crouch_reload":
 		_reload_anim_active = false
 	if finished == "jump":
 		_jump_anim_active = false
@@ -568,6 +896,7 @@ func _update_hand_attachments() -> void:
 	if _held_smoke != null:
 		_held_smoke.visible = (_active_grenade_type == WeaponData.GrenadeType.SMOKE)
 	weapon_mount.visible = not hide_weapon
+	weapon_mount.scale = Vector3.ONE
 
 	if skeleton == null or _right_hand_bone < 0:
 		return
@@ -581,12 +910,13 @@ func _update_hand_attachments() -> void:
 		held_grenade_root.global_position = rh_pos + char_fwd_g * 0.03 + Vector3(0.0, 0.015, 0.0)
 		return
 
+	var is_pistol: bool = (_current_weapon_id == WeaponData.WeaponId.PISTOL)
 	var use_two_hand: bool = (
 		_left_hand_bone >= 0
 		and not _is_reloading
 		and not _reload_anim_active
 		and not _grenade_anim_active
-		and _current_weapon_id != WeaponData.WeaponId.PISTOL
+		and not is_pistol
 	)
 
 	var target_global: Transform3D = Transform3D.IDENTITY
@@ -600,7 +930,7 @@ func _update_hand_attachments() -> void:
 		if hand_dist > 0.12:
 			var barrel_dir: Vector3 = delta_hands / hand_dist
 			var safe_up: Vector3 = up_ref if absf(barrel_dir.dot(up_ref)) < 0.96 else char_fwd
-			var mount_basis: Basis = Basis.looking_at(barrel_dir, safe_up)
+			var mount_basis: Basis = Basis.looking_at(barrel_dir, safe_up).orthonormalized()
 			# Place weapon grip slightly inside the right palm; kick backward (+Z) and tilt up slightly on recoil
 			var grip_pos: Vector3 = rh_pos + barrel_dir * 0.06 + mount_basis.y * 0.045 + mount_basis.z * (_recoil_kick * 0.05)
 			if _recoil_kick > 0.01:
@@ -615,21 +945,26 @@ func _update_hand_attachments() -> void:
 			_cached_rh_offset = rh_global.affine_inverse() * target_global
 			_has_cached_rh_offset = true
 		else:
-			target_global = _fallback_weapon_transform(rh_global, char_fwd)
-	elif _has_cached_rh_offset and (_is_reloading or _reload_anim_active):
-		# Keep weapon naturally anchored to the right hand while left hand reloads magazine
+			target_global = _fallback_weapon_transform(rh_global, char_fwd, is_pistol)
+	elif _has_cached_rh_offset and not is_pistol and (_is_reloading or _reload_anim_active):
+		# Keep rifle/launcher naturally anchored to the right hand while left hand reloads magazine
 		target_global = rh_global * _cached_rh_offset
 	else:
-		target_global = _fallback_weapon_transform(rh_global, char_fwd)
+		target_global = _fallback_weapon_transform(rh_global, char_fwd, is_pistol)
 
 	weapon_mount.global_transform = target_global
 
 
-func _fallback_weapon_transform(rh_global: Transform3D, char_fwd: Vector3) -> Transform3D:
+func _fallback_weapon_transform(rh_global: Transform3D, char_fwd: Vector3, is_pistol: bool) -> Transform3D:
 	var aim_dir: Vector3 = (char_fwd + Vector3(0.0, sin(_aim_pitch) * 0.65, 0.0)).normalized()
 	var safe_up: Vector3 = Vector3.UP if absf(aim_dir.dot(Vector3.UP)) < 0.96 else Vector3.BACK
-	var mount_basis: Basis = Basis.looking_at(aim_dir, safe_up)
-	var pos: Vector3 = rh_global.origin + mount_basis.y * 0.04 + aim_dir * (0.04 - _recoil_kick * 0.045)
+	var mount_basis: Basis = Basis.looking_at(aim_dir, safe_up).orthonormalized()
+	var pos: Vector3 = Vector3.ZERO
+	if is_pistol:
+		# Align pistol grip center (0, -0.042, 0.018) directly inside RightHand palm (no mirroring)
+		pos = rh_global.origin + mount_basis.y * 0.042 + mount_basis.z * (-0.018 + _recoil_kick * 0.035)
+	else:
+		pos = rh_global.origin + mount_basis.y * 0.04 + aim_dir * (0.04 - _recoil_kick * 0.045)
 	if _recoil_kick > 0.01:
 		var recoil_pitch: float = _recoil_kick * (0.09 if _is_crouching else 0.04)
 		mount_basis = mount_basis.rotated(mount_basis.x, recoil_pitch)
@@ -644,7 +979,7 @@ func _fallback_weapon_transform(rh_global: Transform3D, char_fwd: Vector3) -> Tr
 func animate(
 	delta: float,
 	speed_ratio: float,
-	_local_vel: Vector3,
+	local_vel: Vector3,
 	is_grounded: bool,
 	is_crouching: bool,
 	is_aiming: bool,
@@ -656,9 +991,11 @@ func animate(
 	grenade_throw_anim: float = 0.0,
 	active_grenade_type: int = 0,
 	input_mag: float = -1.0,
-	is_running: bool = false
+	is_running: bool = false,
+	is_firing_combat: bool = false
 ) -> void:
 	_is_aiming = is_aiming
+	_is_firing_combat = is_firing_combat
 	_is_crouching = is_crouching
 	_aim_pitch = clampf(aim_pitch, -0.92, 0.85)
 	_recoil_kick = recoil_kick
@@ -671,25 +1008,27 @@ func animate(
 
 	if _fire_anim_timer > 0.0:
 		_fire_anim_timer = maxf(_fire_anim_timer - delta, 0.0)
-		if _fire_anim_timer <= 0.0 and _one_shot_anim == "fire":
-			_one_shot_anim = ""
-
-	if is_crouching:
-		# Never let standing fire pose pop a crouched character upright
-		_fire_anim_timer = 0.0
-		if _one_shot_anim == "fire":
+		if _fire_anim_timer <= 0.0 and (_one_shot_anim == "fire" or _one_shot_anim == "pistol_fire"):
 			_one_shot_anim = ""
 
 	if not _is_reloading and _reload_anim_active:
 		cancel_reload_anim()
 
+	if _using_anim_tree and anim_tree != null:
+		_animate_with_tree(delta, speed_ratio, local_vel, is_grounded, is_crouching, is_aiming, input_mag, is_running, is_firing_combat)
+		return
+
+	if is_crouching:
+		_fire_anim_timer = 0.0
+		if _one_shot_anim == "fire" or _one_shot_anim == "pistol_fire":
+			_one_shot_anim = ""
+
 	if anim_player == null:
 		return
 
-	# Derive effective analog magnitude and apply hysteresis so walk/run never flickers
 	var eff_mag: float = input_mag if input_mag >= 0.0 else speed_ratio
 	var is_moving: bool = eff_mag >= MOVE_ANIM_THRESHOLD or speed_ratio > 0.08
-	if not is_moving or is_crouching or is_aiming:
+	if not is_moving or is_crouching or is_aiming or is_firing_combat:
 		_is_running_anim = false
 	elif is_running:
 		_is_running_anim = true
@@ -698,18 +1037,13 @@ func animate(
 	elif eff_mag <= RUN_EXIT_THRESHOLD:
 		_is_running_anim = false
 
-	# Priority:
-	# 1. reload (one-shot)
-	# 2. grenade toss (one-shot)
-	# 3. jump (one-shot)
-	# 4. crouch_walk / crouch_idle (loop; stays active while crouched firing)
-	# 5. fire (standing one-shot)
-	# 6. run / walk / idle (loop)
-	if _is_reloading and has_animation("reload"):
-		_reload_anim_active = true
-		_one_shot_anim = "reload"
-		_play_anim("reload", 0.14, _reload_speed_scale)
-		return
+	if _is_reloading:
+		var rel_key: String = "crouch_reload" if (is_crouching and has_animation("crouch_reload")) else "reload"
+		if has_animation(rel_key):
+			_reload_anim_active = true
+			_one_shot_anim = rel_key
+			_play_anim(rel_key, 0.14, _reload_speed_scale)
+			return
 
 	if _grenade_anim_active and has_animation("grenade"):
 		return
@@ -730,7 +1064,7 @@ func animate(
 		return
 
 	if is_crouching:
-		if is_moving and has_animation("crouch_walk"):
+		if is_moving and not (is_aiming or is_firing_combat) and has_animation("crouch_walk"):
 			var c_speed: float = clampf(0.75 + speed_ratio * 0.95, 0.75, 1.30)
 			_play_anim("crouch_walk", 0.16, c_speed)
 			return
@@ -756,3 +1090,131 @@ func animate(
 			return
 
 	_play_anim("idle", 0.18, 1.0)
+
+
+func _animate_with_tree(
+	delta: float,
+	speed_ratio: float,
+	local_vel: Vector3,
+	is_grounded: bool,
+	is_crouching: bool,
+	is_aiming: bool,
+	input_mag: float,
+	is_running: bool,
+	is_firing_combat: bool
+) -> void:
+	# Advance one-shot action timers cleanly
+	if _reload_anim_active:
+		_reload_elapsed += delta
+		if _reload_elapsed >= _reload_target_duration:
+			_reload_anim_active = false
+			_reload_elapsed = 0.0
+			if _one_shot_anim == "reload" or _one_shot_anim == "crouch_reload":
+				_one_shot_anim = ""
+			if _action_mode == "reload" or _action_mode == "crouch_reload":
+				_action_mode = ""
+
+	if _grenade_anim_active:
+		_grenade_elapsed += delta
+		if _grenade_elapsed >= get_grenade_anim_duration():
+			_grenade_anim_active = false
+			_grenade_released = false
+			_grenade_elapsed = 0.0
+			if _one_shot_anim == "grenade":
+				_one_shot_anim = ""
+			if _action_mode == "grenade":
+				_action_mode = ""
+
+	if _jump_anim_active:
+		_jump_elapsed += delta
+		if _jump_elapsed >= _jump_duration:
+			_jump_anim_active = false
+			_jump_elapsed = 0.0
+			if _one_shot_anim == "jump":
+				_one_shot_anim = ""
+			if _action_mode == "jump":
+				_action_mode = ""
+
+	var h_speed: float = Vector2(local_vel.x, local_vel.z).length()
+	var eff_mag: float = input_mag if input_mag >= 0.0 else speed_ratio
+	var in_combat: bool = is_aiming or is_firing_combat
+	var is_moving: bool = h_speed > 0.12 or (eff_mag >= MOVE_ANIM_THRESHOLD and not (is_crouching and in_combat))
+
+	if not is_moving or is_crouching or in_combat:
+		_is_running_anim = false
+	elif is_running:
+		_is_running_anim = true
+	elif eff_mag >= RUN_ENTER_THRESHOLD:
+		_is_running_anim = true
+	elif eff_mag <= RUN_EXIT_THRESHOLD:
+		_is_running_anim = false
+
+	# Smoothly blend upper-body Pistol Idle over lower-body locomotion/crouch/strafe
+	var is_pistol: bool = (_current_weapon_id == WeaponData.WeaponId.PISTOL)
+	var target_pistol_blend: float = 1.0 if (is_pistol and not _reload_anim_active and not _grenade_anim_active and not _jump_anim_active) else 0.0
+	_pistol_blend_amount = lerpf(_pistol_blend_amount, target_pistol_blend, minf(delta * 10.0, 1.0))
+	anim_tree.set("parameters/pistol_idle_blend/blend_amount", _pistol_blend_amount)
+
+	# Trigger jump animation when airborne and not performing higher-priority reload/grenade
+	if not is_grounded and not _reload_anim_active and not _grenade_anim_active and has_animation("jump"):
+		if not _jump_anim_active:
+			trigger_jump_anim()
+	elif is_grounded and _jump_anim_active and (is_moving or _fire_anim_timer > 0.0):
+		_jump_anim_active = false
+		_jump_elapsed = 0.0
+		if _one_shot_anim == "jump":
+			_one_shot_anim = ""
+		if _action_mode == "jump":
+			_action_mode = ""
+			anim_tree.set("parameters/action_oneshot/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FADE_OUT)
+
+	# Lower-body & standard locomotion state selection
+	if is_crouching:
+		if in_combat:
+			# STRICT CROUCH LOCK: stay firmly planted in crouch idle while aiming or firing
+			_set_loco_state("crouch_idle")
+			_strafe_blend_pos = _strafe_blend_pos.lerp(Vector2.ZERO, minf(delta * 14.0, 1.0))
+			anim_tree.set("parameters/strafe_blend/blend_position", _strafe_blend_pos)
+		elif is_moving:
+			var c_speed: float = clampf(0.75 + speed_ratio * 0.95, 0.75, 1.30)
+			anim_tree.set("parameters/crouch_walk_scale/scale", c_speed)
+			_set_loco_state("crouch_walk")
+		else:
+			_set_loco_state("crouch_idle")
+	elif in_combat and is_moving:
+		# Omnidirectional combat strafe BlendSpace2D mapped to local (strafe_x, forward_z)
+		var raw_strafe: Vector2 = Vector2(local_vel.x, -local_vel.z) / STRAFE_REF_SPEED
+		var target_strafe: Vector2 = raw_strafe.limit_length(1.0)
+		_strafe_blend_pos = _strafe_blend_pos.lerp(target_strafe, minf(delta * 12.0, 1.0))
+		anim_tree.set("parameters/strafe_blend/blend_position", _strafe_blend_pos)
+		var strafe_spd: float = clampf(h_speed / STRAFE_REF_SPEED, 0.50, 1.35)
+		anim_tree.set("parameters/strafe_scale/scale", strafe_spd)
+		_set_loco_state("strafe")
+	elif is_moving:
+		_strafe_blend_pos = _strafe_blend_pos.lerp(Vector2.ZERO, minf(delta * 10.0, 1.0))
+		anim_tree.set("parameters/strafe_blend/blend_position", _strafe_blend_pos)
+		if _is_running_anim:
+			var run_spd: float = clampf(0.85 + speed_ratio * 0.35, 0.85, 1.25)
+			anim_tree.set("parameters/run_scale/scale", run_spd)
+			_set_loco_state("run")
+		else:
+			var walk_spd: float = clampf(0.75 + speed_ratio * 0.75, 0.75, 1.30)
+			anim_tree.set("parameters/walk_scale/scale", walk_spd)
+			_set_loco_state("walk")
+	else:
+		_strafe_blend_pos = _strafe_blend_pos.lerp(Vector2.ZERO, minf(delta * 12.0, 1.0))
+		anim_tree.set("parameters/strafe_blend/blend_position", _strafe_blend_pos)
+		_set_loco_state("idle")
+
+	if _reload_anim_active:
+		_current_anim = _reload_anim_key
+	elif _grenade_anim_active:
+		_current_anim = "grenade"
+	elif _jump_anim_active:
+		_current_anim = "jump"
+	elif _fire_anim_timer > 0.0:
+		_current_anim = "pistol_fire" if is_pistol else "fire"
+	elif is_pistol and _current_loco_state == "idle":
+		_current_anim = "pistol_idle"
+	else:
+		_current_anim = _current_loco_state
